@@ -31,6 +31,7 @@ func run() -> void:
 	await test_input_map()
 	await test_player_and_hud()
 	await test_shooting()
+	await test_weapons_and_melee()
 	await test_enemy_attack_and_player_death()
 	await test_spawner_waves()
 	await test_teardown()
@@ -39,7 +40,7 @@ func run() -> void:
 
 func test_input_map() -> void:
 	print("[input map]")
-	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "shoot"]:
+	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "shoot", "weapon_1", "weapon_2", "weapon_next", "weapon_prev"]:
 		check(InputMap.has_action(a), "action " + a)
 
 func test_player_and_hud() -> void:
@@ -112,6 +113,88 @@ func test_shooting() -> void:
 	check(not is_instance_valid(b), "bullet freed after 3s lifetime")
 	m.queue_free()
 	await frames(2)
+
+func press(action: String) -> void:
+	var ev := InputEventAction.new()
+	ev.action = action
+	ev.pressed = true
+	Input.parse_input_event(ev)
+
+func click() -> void:
+	var shot := InputEventMouseButton.new()
+	shot.button_index = MOUSE_BUTTON_LEFT
+	shot.pressed = true
+	Input.parse_input_event(shot)
+
+func make_enemy(m: Node, pos: Vector3) -> Node3D:
+	var e: Node3D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+	e.speed = 0.0
+	e.position = pos
+	m.add_child(e)
+	return e
+
+func test_weapons_and_melee() -> void:
+	print("[weapons + melee]")
+	var m := load_main()
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.5)
+	var p = m.get_node("Player")
+	var label: Label = m.get_node("HUD/WeaponLabel")
+	check(p.weapon == 0 and label.text == "Weapon: Gun", "starts on gun")
+	press("weapon_2")
+	await frames(2)
+	check(p.weapon == 1 and label.text == "Weapon: Melee", "key 2 switches to melee + HUD")
+	check(p.melee_model.visible and not p.gun_model.visible, "melee viewmodel shown")
+	press("weapon_1")
+	await frames(2)
+	check(p.weapon == 0 and p.gun_model.visible, "key 1 switches back to gun")
+	press("weapon_next")
+	await frames(2)
+	check(p.weapon == 1, "wheel next cycles")
+	press("weapon_next")
+	await frames(2)
+	check(p.weapon == 0, "wheel next wraps around")
+	press("weapon_prev")
+	await frames(2)
+	check(p.weapon == 1, "wheel prev wraps around")
+	# melee: in front / behind / too far / off to the side
+	var front := make_enemy(m, Vector3(0, 1, -2.0))
+	var behind := make_enemy(m, Vector3(0, 1, 2.0))
+	var far := make_enemy(m, Vector3(0, 1, -6.0))
+	var side := make_enemy(m, Vector3(2.4, 1, 0))
+	await seconds(0.3)
+	p._attack_cd = 0.0
+	click()
+	await frames(2)
+	check(get_nodes_in_group("bullets").size() == 0, "melee selected: click fires no bullet")
+	check(front.health == 30 - Player_MELEE(), "melee hits enemy in front (hp=%d)" % front.health)
+	check(behind.health == 30, "melee ignores enemy behind")
+	check(far.health == 30, "melee ignores enemy out of range")
+	check(side.health == 30, "melee ignores enemy outside the cone")
+	click()
+	await frames(2)
+	check(front.health == 30 - Player_MELEE(), "melee cooldown blocks instant second swing")
+	await seconds(0.6)
+	click()
+	await frames(2)
+	check(not is_instance_valid(front) or front.is_queued_for_deletion(), "second swing after cooldown kills (25+25>=30)")
+	# gun cooldown
+	press("weapon_1")
+	await seconds(0.6)
+	click()
+	click()
+	await frames(2)
+	check(get_nodes_in_group("bullets").size() == 1, "gun cooldown: two instant clicks = one bullet")
+	# dead player cannot switch
+	p.take_damage(1000)
+	press("weapon_2")
+	await frames(2)
+	check(p.weapon == 0, "dead player cannot switch weapons")
+	m.queue_free()
+	await frames(2)
+
+func Player_MELEE() -> int:
+	return load("res://scripts/player.gd").MELEE_DAMAGE
 
 func test_enemy_attack_and_player_death() -> void:
 	print("[enemy attack + player death]")

@@ -20,3 +20,40 @@ offset_right = 200.0
 offset_bottom = 42.0
 mouse_filter = 2
 text = "Health: 100"
+
+[node name="WeaponLabel" type="Label" parent="."]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 44.0
+offset_right = 200.0
+offset_bottom = 70.0
+mouse_filter = 2
+text = "Weapon: Gun"
+
+[node name="CrosshairH" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -8.0
+offset_top = -1.0
+offset_right = 8.0
+offset_bottom = 1.0
+mouse_filter = 2
+color = Color(1, 1, 1, 0.85)
+
+[node name="CrosshairV" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -1.0
+offset_top = -8.0
+offset_right = 1.0
+offset_bottom = 8.0
+mouse_filter = 2
+color = Color(1, 1, 1, 0.85)
