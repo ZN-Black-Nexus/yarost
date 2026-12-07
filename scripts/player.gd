@@ -18,11 +18,14 @@ const MELEE_COOLDOWN := 0.5
 const MELEE_RANGE := 2.5
 const MELEE_DAMAGE := 25
 const MELEE_ARC_DEG := 50.0  # half-angle of the swing cone
+const THIRD_PERSON_OFFSET := Vector3(0.6, 0.4, 3.2)  # camera offset from the pivot
+const MIN_CAMERA_HEIGHT := 0.3
 
 var health := MAX_HEALTH
 var dead := false
 var mouse_captured := false
 var weapon := 0
+var first_person := true
 var _attack_cd := 0.0
 var bullet_scene: PackedScene = preload("res://scenes/bullet.tscn")
 
@@ -31,6 +34,7 @@ var bullet_scene: PackedScene = preload("res://scenes/bullet.tscn")
 @onready var camera: Camera3D = $CameraPivot/Camera3D
 @onready var gun_model: Node3D = $CameraPivot/GunModel
 @onready var melee_model: Node3D = $CameraPivot/MeleeModel
+@onready var body_model: Node3D = $BodyModel
 
 func _ready() -> void:
 	add_to_group("player")
@@ -58,6 +62,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			set_mouse_captured(true)
 		else:
 			attack()
+	elif event.is_action_pressed("toggle_view"):
+		set_first_person(not first_person)
 	elif event.is_action_pressed("weapon_1"):
 		set_weapon(0)
 	elif event.is_action_pressed("weapon_2"):
@@ -75,12 +81,39 @@ func set_weapon(index: int) -> void:
 	if dead or index == weapon or index < 0 or index >= WEAPONS.size():
 		return
 	weapon = index
-	gun_model.visible = WEAPONS[weapon] == "gun"
-	melee_model.visible = WEAPONS[weapon] == "melee"
+	_apply_view()
 	var hud := get_node_or_null("/root/Main/HUD")
 	if hud and hud.has_method("set_weapon"):
 		hud.set_weapon(WEAPON_NAMES[weapon])
 	weapon_changed.emit(WEAPONS[weapon])
+
+func set_first_person(value: bool) -> void:
+	first_person = value
+	_apply_view()
+
+## Viewmodels only in first person, body only in third person.
+func _apply_view() -> void:
+	gun_model.visible = first_person and WEAPONS[weapon] == "gun"
+	melee_model.visible = first_person and WEAPONS[weapon] == "melee"
+	body_model.visible = not first_person
+	_update_camera()
+
+## Third-person camera sits behind the pivot but never sinks below the ground.
+func _update_camera() -> void:
+	if first_person:
+		camera.position = Vector3.ZERO
+		return
+	var offset := THIRD_PERSON_OFFSET
+	var pitch := pivot.rotation.x
+	var sin_p := sin(pitch)
+	if sin_p > 0.001:
+		var max_d := (pivot.global_position.y + offset.y * cos(pitch) - MIN_CAMERA_HEIGHT) / sin_p
+		offset.z = clampf(max_d, 0.3, offset.z)
+	camera.position = offset
+
+func _process(_delta: float) -> void:
+	if not first_person:
+		_update_camera()
 
 func attack() -> void:
 	if dead or _attack_cd > 0.0:
@@ -95,7 +128,7 @@ func attack() -> void:
 
 ## Hits every living enemy inside a cone in front of the camera. Returns the hit count.
 func melee() -> int:
-	var origin := camera.global_position
+	var origin := pivot.global_position  # body-relative so it works in third person too
 	var forward := -camera.global_transform.basis.z
 	var min_dot := cos(deg_to_rad(MELEE_ARC_DEG))
 	var hits := 0

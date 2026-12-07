@@ -32,6 +32,7 @@ func run() -> void:
 	await test_player_and_hud()
 	await test_shooting()
 	await test_weapons_and_melee()
+	await test_view_toggle()
 	await test_enemy_attack_and_player_death()
 	await test_enemy_variants()
 	await test_spawner_waves()
@@ -42,7 +43,7 @@ func run() -> void:
 
 func test_input_map() -> void:
 	print("[input map]")
-	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "shoot", "weapon_1", "weapon_2", "weapon_next", "weapon_prev"]:
+	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "shoot", "weapon_1", "weapon_2", "weapon_next", "weapon_prev", "restart", "toggle_view"]:
 		check(InputMap.has_action(a), "action " + a)
 
 func test_player_and_hud() -> void:
@@ -197,6 +198,52 @@ func test_weapons_and_melee() -> void:
 
 func Player_MELEE() -> int:
 	return load("res://scripts/player.gd").MELEE_DAMAGE
+
+func test_view_toggle() -> void:
+	print("[view toggle]")
+	var m := load_main()
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.5)
+	var p = m.get_node("Player")
+	check(p.first_person and not p.body_model.visible and p.gun_model.visible, "starts first person: body hidden, gun shown")
+	check(p.camera.position == Vector3.ZERO, "first-person camera at the pivot")
+	press("toggle_view")
+	await frames(2)
+	check(not p.first_person and p.body_model.visible, "V: third person shows the body")
+	check(not p.gun_model.visible and not p.melee_model.visible, "viewmodels hidden in third person")
+	check(p.camera.position.z > 2.0, "third-person camera is behind the player")
+	press("weapon_2")
+	await frames(2)
+	check(not p.melee_model.visible and p.weapon == 1, "weapon switch in third person keeps viewmodels hidden")
+	press("weapon_1")
+	await frames(2)
+	# extreme upward pitch: camera must stay above ground
+	p.pivot.rotation.x = deg_to_rad(85.0)
+	await frames(3)
+	check(p.camera.global_position.y >= 0.25, "camera stays above ground looking up (y=%.2f)" % p.camera.global_position.y)
+	p.pivot.rotation.x = deg_to_rad(-85.0)
+	await frames(3)
+	check(p.camera.global_position.y > 0.25, "camera fine looking down")
+	p.pivot.rotation.x = 0.0
+	# shooting + melee work in third person
+	var e := make_enemy(m, Vector3(0, 1, -8))
+	await frames(3)
+	p._attack_cd = 0.0
+	click()
+	await seconds(0.7)
+	check(e.health == 20, "gun hits from third person (hp=%d)" % e.health)
+	press("weapon_2")
+	var e2 := make_enemy(m, Vector3(0, 1, -2))
+	await seconds(0.3)
+	p._attack_cd = 0.0
+	click()
+	await frames(2)
+	check(e2.health == 5, "melee hits from third person (hp=%d)" % e2.health)
+	press("toggle_view")
+	await frames(2)
+	check(p.first_person and p.melee_model.visible and not p.body_model.visible and p.camera.position == Vector3.ZERO, "V again returns to first person")
+	m.queue_free()
+	await frames(2)
 
 func test_enemy_attack_and_player_death() -> void:
 	print("[enemy attack + player death]")
