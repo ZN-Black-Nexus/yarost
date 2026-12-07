@@ -7,6 +7,9 @@ extends RefCounted
 const MODS_DIR := "res://mods"
 const ACTIVE_CONFIG := "res://mods/active_theme.cfg"
 const REQUIRED_ANIMATIONS: Array[String] = ["idle", "walk", "attack", "death", "hurt"]
+## Animation names per model slot. All optional at runtime; the validator reports gaps.
+const PLAYER_ANIMATIONS: Array[String] = ["idle", "walk", "jump", "shoot", "melee", "hurt", "death"]
+const WEAPON_ANIMATIONS: Array[String] = ["idle", "attack", "equip"]
 
 ## Tests (or a future theme picker) can force a theme without touching the config file.
 static var active_override := ""
@@ -51,7 +54,11 @@ static func read_info(theme_name: String = "") -> Dictionary:
 ## A fresh instance of the enemy model for this type, or null (=> keep the placeholder).
 ## Convention: model origin at the feet, facing -Z.
 static func enemy_model(type_id: String) -> Node3D:
-	var path := "%s/enemies/%s.tscn" % [theme_dir(), type_id]
+	return model("enemies/" + type_id)
+
+## Instance of <theme>/<slot>.tscn (e.g. "player/body", "weapons/gun") or null.
+static func model(slot: String) -> Node3D:
+	var path := "%s/%s.tscn" % [theme_dir(), slot]
 	if not ResourceLoader.exists(path):
 		return null
 	var scene := load(path) as PackedScene
@@ -176,22 +183,28 @@ static func validate_theme(theme_name: String) -> Array[String]:
 		var ls := load(lp) as PackedScene if ResourceLoader.exists(lp) else null
 		if ls == null:
 			problems.append("level scene cannot be loaded")
-	var enemies_dir := dir + "/enemies"
-	if DirAccess.dir_exists_absolute(enemies_dir):
-		for f in DirAccess.get_files_at(enemies_dir):
-			if not f.ends_with(".tscn"):
-				continue
-			var scene := load("%s/%s" % [enemies_dir, f]) as PackedScene
-			if scene == null:
-				problems.append("%s: cannot load" % f)
-				continue
-			var inst := scene.instantiate()
-			var ap := inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
-			if ap == null:
-				problems.append("%s: no AnimationPlayer (animations will be skipped)" % f)
-			else:
-				for a in REQUIRED_ANIMATIONS:
-					if not ap.has_animation(a):
-						problems.append("%s: missing animation '%s'" % [f, a])
-			inst.free()
+	_validate_models(dir + "/enemies", REQUIRED_ANIMATIONS, problems)
+	_validate_models(dir + "/player", PLAYER_ANIMATIONS, problems)
+	_validate_models(dir + "/weapons", WEAPON_ANIMATIONS, problems)
 	return problems
+
+static func _validate_models(models_dir: String, required: Array[String], problems: Array[String]) -> void:
+	if not DirAccess.dir_exists_absolute(models_dir):
+		return
+	var folder := models_dir.get_file()
+	for f in DirAccess.get_files_at(models_dir):
+		if not f.ends_with(".tscn"):
+			continue
+		var scene := load("%s/%s" % [models_dir, f]) as PackedScene
+		if scene == null:
+			problems.append("%s/%s: cannot load" % [folder, f])
+			continue
+		var inst := scene.instantiate()
+		var ap := inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if ap == null:
+			problems.append("%s/%s: no AnimationPlayer (animations will be skipped)" % [folder, f])
+		else:
+			for a in required:
+				if not ap.has_animation(a):
+					problems.append("%s/%s: missing animation '%s'" % [folder, f, a])
+		inst.free()

@@ -30,6 +30,9 @@ var melee_heal_bonus := 0
 var dash_cooldown := 1.0
 var attack_speed := 1.0
 var _regen_acc := 0.0
+var _body_ap: AnimationPlayer
+var _weapon_aps := {}
+var _body_lock := 0.0
 var _dash_cd := 0.0
 var _dash_left := 0.0
 var _dash_dir := Vector3.ZERO
@@ -43,9 +46,9 @@ var bullet_scene: PackedScene = preload("res://scenes/bullet.tscn")
 @onready var pivot: Node3D = $CameraPivot
 @onready var muzzle: Marker3D = $CameraPivot/MuzzlePoint
 @onready var camera: Camera3D = $CameraPivot/Camera3D
-@onready var gun_model: Node3D = $CameraPivot/GunModel
-@onready var melee_model: Node3D = $CameraPivot/MeleeModel
-@onready var body_model: Node3D = $BodyModel
+@onready var gun_model: MeshInstance3D = $CameraPivot/GunModel
+@onready var melee_model: MeshInstance3D = $CameraPivot/MeleeModel
+@onready var body_model: MeshInstance3D = $BodyModel
 
 func _ready() -> void:
 	add_to_group("player")
@@ -58,10 +61,67 @@ func _ready() -> void:
 	dash_cooldown = float(Difficulty.value("dash_cooldown"))
 	attack_speed = float(Difficulty.value("attack_speed_mult"))
 	camera.fov = GameSettings.fov
+	_apply_theme_models()
 	set_mouse_captured(true)
 	# HUD is a sibling that readies after us; wait one frame before first update.
 	await get_tree().process_frame
 	_update_hud()
+
+## Swaps the placeholder body / weapon meshes for the active theme's models, if provided.
+## Slots: player/body, weapons/<weapon id>. Animations are optional and played by name.
+func _apply_theme_models() -> void:
+	var body := ThemeLoader.model("player/body")
+	if body:
+		body_model.mesh = null
+		var facing := body_model.get_node_or_null("Facing")
+		if facing:
+			body_model.remove_child(facing)
+			facing.queue_free()
+		body.name = "Model"
+		body.position = Vector3(0, -0.9, 0)  # models are authored with their origin at the feet
+		body_model.add_child(body)
+		_body_ap = body.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	for id in WEAPONS:
+		var holder: MeshInstance3D = gun_model if id == "gun" else melee_model
+		var wm := ThemeLoader.model("weapons/" + id)
+		if wm == null:
+			continue
+		holder.mesh = null
+		wm.name = "Model"
+		holder.add_child(wm)
+		var ap := wm.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if ap:
+			_weapon_aps[id] = ap
+			ap.animation_finished.connect(func(n: StringName):
+				if n != &"idle":
+					_play_if(ap, "idle"))
+			_play_if(ap, "idle")
+
+static func _play_if(ap: AnimationPlayer, anim: String) -> bool:
+	if ap != null and ap.has_animation(anim):
+		ap.play(anim)
+		return true
+	return false
+
+## Plays a one-shot on the body and keeps locomotion animations from overriding it.
+func _body_oneshot(anim: String) -> void:
+	if _play_if(_body_ap, anim):
+		_body_lock = _body_ap.get_animation(anim).length
+
+func _weapon_anim(id: String, anim: String) -> bool:
+	return _play_if(_weapon_aps.get(id), anim)
+
+func _update_body_locomotion(delta: float) -> void:
+	_body_lock = maxf(0.0, _body_lock - delta)
+	if _body_ap == null or _body_lock > 0.0 or dead:
+		return
+	var state := "idle"
+	if not is_on_floor():
+		state = "jump"
+	elif Vector2(velocity.x, velocity.z).length() > 0.5:
+		state = "walk"
+	if _body_ap.current_animation != state:
+		_play_if(_body_ap, state)
 
 func set_mouse_captured(captured: bool) -> void:
 	mouse_captured = captured
@@ -100,6 +160,7 @@ func set_weapon(index: int) -> void:
 		return
 	weapon = index
 	_apply_view()
+	_weapon_anim(WEAPONS[weapon], "equip")
 	var hud := get_node_or_null("/root/Main/HUD")
 	if hud and hud.has_method("set_weapon"):
 		hud.set_weapon(WEAPON_NAMES[weapon])
@@ -162,7 +223,9 @@ func melee() -> int:
 		push.y = 0.0
 		e.take_damage(MELEE_DAMAGE, "melee", push.normalized() * MELEE_KNOCKBACK)
 		hits += 1
-	_swing_animation()
+	_body_oneshot("melee")
+	if not _weapon_anim("melee", "attack"):
+		_swing_animation()  # no themed animation: built-in placeholder swing
 	return hits
 
 func _swing_animation() -> void:
@@ -171,6 +234,8 @@ func _swing_animation() -> void:
 	tween.tween_property(melee_model, "rotation:x", 0.0, 0.25)
 
 func shoot() -> void:
+	_body_oneshot("shoot")
+	_weapon_anim("gun", "attack")
 	var bullet := bullet_scene.instantiate()
 	get_parent().add_child(bullet)
 	bullet.launch(muzzle.global_position, -camera.global_transform.basis.z)
@@ -200,6 +265,7 @@ func _physics_process(delta: float) -> void:
 			_regen_acc -= whole
 			heal(whole)
 	move_and_slide()
+	_update_body_locomotion(delta)
 
 ## Short burst of speed in the movement direction (or forward when standing still).
 func try_dash() -> bool:
@@ -212,6 +278,7 @@ func try_dash() -> bool:
 	_dash_dir = dir.normalized()
 	_dash_left = DASH_TIME
 	_dash_cd = dash_cooldown
+	_body_oneshot("dash")
 	return true
 
 func heal(amount: int) -> void:
@@ -231,9 +298,12 @@ func take_damage(amount: int) -> void:
 	_update_hud()
 	if health == 0:
 		die()
+	else:
+		_body_oneshot("hurt")
 
 func die() -> void:
 	dead = true
+	_play_if(_body_ap, "death")
 	died.emit()
 	set_mouse_captured(false)
 	set_process_unhandled_input(false)

@@ -95,6 +95,23 @@ Enemy type ids are generic: `basic`, `heavy`, `crawler`. A model is a `.tscn` wh
 
 Missing animations are skipped silently, so a static model works too.
 
+## Player and weapon models
+
+Same rules as enemy models (origin at the feet / hand, facing -Z, optional `AnimationPlayer`).
+Everything is optional: a missing model keeps the placeholder, a missing animation is skipped.
+
+| file                     | used for                                   | animations (exact names)                              |
+|--------------------------|--------------------------------------------|-------------------------------------------------------|
+| `player/body.tscn`       | third-person body (hidden in first person) | `idle` `walk` `jump` `shoot` `melee` `hurt` `death` (+ optional `dash`) |
+| `weapons/gun.tscn`       | first-person gun                           | `idle` `attack` `equip`                               |
+| `weapons/melee.tscn`     | first-person melee weapon                  | `idle` `attack` `equip`                               |
+
+How they play: `idle`/`walk`/`jump` follow movement automatically; `shoot`, `melee`, `hurt` and
+`dash` are one-shots that locomotion will not interrupt; `death` plays once and stays. Weapon
+`attack` plays on each shot/swing (if a weapon has no `attack`, the built-in swing is used),
+`equip` plays on weapon switch, and `idle` should loop (the game returns to it after any other
+animation). Weapon models sit where the placeholder box is, so author them around their own origin.
+
 ## Checking your pack
 
 Run the validator from a script or the editor's script console:
