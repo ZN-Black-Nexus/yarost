@@ -15,6 +15,7 @@ albedo_color = Color(0.7, 0.15, 0.15, 1)
 
 [node name="Enemy" type="CharacterBody3D" groups=["enemies"]]
 script = ExtResource("1")
+type_id = "basic"
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
 shape = SubResource("1")

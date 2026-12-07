@@ -2,6 +2,8 @@ extends SceneTree
 func _initialize():
 	run.call_deferred()
 func run():
+	if OS.get_environment("SHOT_THEME") != "":
+		ThemeLoader.active_override = OS.get_environment("SHOT_THEME")
 	var m = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(m)
 	if OS.get_environment("SHOT_DEAD") == "1":

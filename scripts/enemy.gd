@@ -3,6 +3,8 @@ extends CharacterBody3D
 
 signal died
 
+## Generic id the theme pack uses to pick a model (mods/<theme>/enemies/<type_id>.tscn).
+@export var type_id := "basic"
 @export var max_health := 30
 @export var speed := 4.0
 @export var damage := 10
@@ -19,10 +21,31 @@ var _player: Node3D
 func _ready() -> void:
 	add_to_group("enemies")
 	health = max_health
+	_apply_theme_model()
 
+## Swaps the placeholder mesh for the active theme's model, if the theme has one.
+func _apply_theme_model() -> void:
+	var model := ThemeLoader.enemy_model(type_id)
+	if model == null:
+		return
+	model.name = "Model"
+	var placeholder := get_node_or_null("MeshInstance3D")
+	if placeholder:
+		placeholder.queue_free()
+	add_child(model)
+	# Body origin is the capsule centre; models are authored with their origin at the feet.
+	var shape := ($CollisionShape3D as CollisionShape3D).shape
+	var half_height := 0.9
+	if shape is CapsuleShape3D:
+		half_height = shape.height / 2.0
+	model.position = Vector3(0, -half_height, 0)
+
+func _anim_player() -> AnimationPlayer:
+	return find_child("AnimationPlayer", true, false) as AnimationPlayer
+
+## Plays by name if the model has an AnimationPlayer with that animation; otherwise no-op.
 func play_anim(anim_name: String) -> void:
-	# Plays by name if the model has an AnimationPlayer with that animation; otherwise no-op.
-	var ap := find_child("AnimationPlayer", true, false) as AnimationPlayer
+	var ap := _anim_player()
 	if ap and ap.has_animation(anim_name):
 		ap.play(anim_name)
 
@@ -39,9 +62,14 @@ func die() -> void:
 	if dead:
 		return
 	dead = true
-	play_anim("death")
 	died.emit()
-	queue_free()
+	($CollisionShape3D as CollisionShape3D).set_deferred("disabled", true)
+	var ap := _anim_player()
+	if ap and ap.has_animation("death"):
+		ap.play("death")
+		await get_tree().create_timer(ap.get_animation("death").length).timeout
+	if is_inside_tree():
+		queue_free()
 
 func _physics_process(delta: float) -> void:
 	if dead:
@@ -56,10 +84,13 @@ func _physics_process(delta: float) -> void:
 	if _player == null:
 		velocity.x = 0.0
 		velocity.z = 0.0
+		play_anim("idle")
 		move_and_slide()
 		return
 	var to_player := _player.global_position - global_position
 	to_player.y = 0.0
+	if to_player.length() > 0.01:
+		rotation.y = atan2(-to_player.x, -to_player.z)  # face the player (-Z is forward)
 	if to_player.length() > attack_range:
 		var dir := to_player.normalized()
 		velocity.x = dir.x * speed

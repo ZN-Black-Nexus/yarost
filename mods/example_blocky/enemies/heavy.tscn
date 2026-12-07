@@ -1,0 +1,61 @@
+[gd_scene load_steps=9 format=3]
+
+[sub_resource type="BoxMesh" id="1"]
+size = Vector3(1.1, 2.2, 1.1)
+
+[sub_resource type="StandardMaterial3D" id="2"]
+albedo_color = Color(0.2, 0.3, 0.7, 1)
+
+[sub_resource type="Animation" id="a_idle"]
+resource_name = "idle"
+length = 1.0
+
+[sub_resource type="Animation" id="a_walk"]
+resource_name = "walk"
+length = 0.6
+loop_mode = 1
+tracks/0/type = "value"
+tracks/0/imported = false
+tracks/0/enabled = true
+tracks/0/path = NodePath("Body:position")
+tracks/0/interp = 1
+tracks/0/loop_wrap = true
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 0.3, 0.6),
+"transitions": PackedFloat32Array(1, 1, 1),
+"update": 0,
+"values": [Vector3(0, 1.1, 0), Vector3(0, 1.25, 0), Vector3(0, 1.1, 0)]
+}
+
+[sub_resource type="Animation" id="a_attack"]
+resource_name = "attack"
+length = 0.4
+
+[sub_resource type="Animation" id="a_death"]
+resource_name = "death"
+length = 0.5
+
+[sub_resource type="Animation" id="a_hurt"]
+resource_name = "hurt"
+length = 0.2
+
+[sub_resource type="AnimationLibrary" id="lib"]
+_data = {
+&"attack": SubResource("a_attack"),
+&"death": SubResource("a_death"),
+&"hurt": SubResource("a_hurt"),
+&"idle": SubResource("a_idle"),
+&"walk": SubResource("a_walk")
+}
+
+[node name="Heavy" type="Node3D"]
+
+[node name="Body" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, 0)
+mesh = SubResource("1")
+surface_material_override/0 = SubResource("2")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+libraries = {
+&"": SubResource("lib")
+}

@@ -35,6 +35,7 @@ func run() -> void:
 	await test_view_toggle()
 	await test_enemy_attack_and_player_death()
 	await test_enemy_variants()
+	await test_theme_packs()
 	await test_spawner_waves()
 	await test_game_over_and_restart()
 	await test_teardown()
@@ -293,6 +294,71 @@ func test_enemy_variants() -> void:
 	check(s2.scenes_for_wave(2).size() == 2, "brute unlocks at wave 2")
 	check(s2.scenes_for_wave(3).size() == 3, "crawler unlocks at wave 3")
 	s2.free()
+	m.queue_free()
+	await frames(2)
+
+func test_theme_packs() -> void:
+	print("[theme packs]")
+	ThemeLoader.active_override = ""
+	check(ThemeLoader.active_theme() == "default", "config selects the default theme")
+	check("example_blocky" in ThemeLoader.list_themes() and "default" in ThemeLoader.list_themes(), "themes are discovered")
+	check(ThemeLoader.validate_theme("default").is_empty(), "default theme validates: %s" % [ThemeLoader.validate_theme("default")])
+	check(ThemeLoader.validate_theme("example_blocky").is_empty(), "example theme validates: %s" % [ThemeLoader.validate_theme("example_blocky")])
+	check(not ThemeLoader.validate_theme("does_not_exist").is_empty(), "validator flags a missing theme")
+	check(ThemeLoader.enemy_model("basic") == null, "default theme has no model (placeholder stays)")
+
+	# --- default theme: placeholder kept, animation calls are harmless no-ops
+	var m := load_main()
+	m.get_node("EnemySpawner").queue_free()
+	await frames(2)
+	var plain := make_enemy(m, Vector3(0, 1, -9))
+	await frames(2)
+	check(plain.get_node_or_null("MeshInstance3D") != null and plain.get_node_or_null("Model") == null, "placeholder used without a model")
+	plain.play_anim("walk")
+	plain.play_anim("nonexistent")
+	check(true, "play_anim without animations is a no-op")
+	plain.take_damage(1000)
+	await frames(2)
+	check(not is_instance_valid(plain) or plain.is_queued_for_deletion(), "placeholder enemy frees immediately on death")
+	m.queue_free()
+	await frames(2)
+
+	# --- example theme
+	ThemeLoader.active_override = "example_blocky"
+	m = load_main()
+	var sp = m.get_node("EnemySpawner")
+	sp.queue_free()
+	await frames(2)
+	var mat = m.get_node("WorldEnvironment").environment.sky.sky_material
+	check(mat is PanoramaSkyMaterial and mat.panorama != null, "theme sky applied")
+	var gmat := (m.get_node("Ground") as MeshInstance3D).get_surface_override_material(0) as StandardMaterial3D
+	check(gmat.albedo_texture != null and gmat.uv1_scale.x == 400.0, "theme ground texture applied")
+	var types := {"enemy": "basic", "enemy_brute": "heavy", "enemy_crawler": "crawler"}
+	for scene_name in types:
+		var inst: Node3D = (load("res://scenes/%s.tscn" % scene_name) as PackedScene).instantiate()
+		inst.position = Vector3(300, 1, 300)
+		m.add_child(inst)
+		await frames(2)
+		check(inst.get_node_or_null("Model") != null, scene_name + " gets the theme model")
+		check(inst.get_node_or_null("MeshInstance3D") == null or inst.get_node("MeshInstance3D").is_queued_for_deletion(), scene_name + " placeholder removed")
+		check(inst.get_node("Model").position.y < -0.4, scene_name + " model sits at the feet")
+		inst.queue_free()
+	await frames(2)
+	# animations + facing + delayed death
+	var e := make_enemy(m, Vector3(8, 1, 0))
+	e.speed = 4.0
+	await seconds(0.4)
+	var ap: AnimationPlayer = e.find_child("AnimationPlayer", true, false)
+	check(ap != null and ap.current_animation == "walk", "walk animation plays while chasing (%s)" % ap.current_animation)
+	check(absf(e.rotation.y - PI / 2.0) < 0.3, "enemy faces the player (yaw=%.2f)" % e.rotation.y)
+	e.take_damage(5)
+	check(ap.current_animation == "hurt", "hurt animation on non-lethal damage")
+	e.take_damage(1000)
+	check(ap.current_animation == "death" and e.dead, "death animation plays")
+	check(is_instance_valid(e) and not e.is_queued_for_deletion(), "enemy lingers while death plays")
+	await seconds(0.7)
+	check(not is_instance_valid(e) or e.is_queued_for_deletion(), "enemy freed after death animation")
+	ThemeLoader.active_override = ""
 	m.queue_free()
 	await frames(2)
 
