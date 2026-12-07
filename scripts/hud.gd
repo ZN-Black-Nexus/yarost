@@ -1,10 +1,29 @@
 extends Control
 
+signal restart_requested
+
 @onready var health_label: Label = $HealthLabel
 @onready var weapon_label: Label = $WeaponLabel
+@onready var wave_label: Label = $WaveLabel
+@onready var game_over: Control = $GameOver
+@onready var game_over_text: Label = $GameOver/VBox/Summary
+@onready var restart_button: Button = $GameOver/VBox/RestartButton
+
+func _ready() -> void:
+	game_over.visible = false
+	restart_button.pressed.connect(func(): restart_requested.emit())
 
 func set_health(value: int) -> void:
 	health_label.text = "Health: %d" % value
 
 func set_weapon(weapon_name: String) -> void:
 	weapon_label.text = "Weapon: %s" % weapon_name
+
+func set_wave(wave: int) -> void:
+	wave_label.text = "Wave: %d" % wave
+
+func show_game_over(wave: int) -> void:
+	game_over_text.text = "You reached wave %d" % wave
+	game_over.visible = true
+	$CrosshairH.visible = false
+	$CrosshairV.visible = false

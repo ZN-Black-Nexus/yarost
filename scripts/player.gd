@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 signal health_changed(value: int)
+signal died
 signal weapon_changed(weapon_name: String)
 
 const SPEED := 7.0
@@ -143,6 +144,7 @@ func take_damage(amount: int) -> void:
 
 func die() -> void:
 	dead = true
+	died.emit()
 	set_mouse_captured(false)
 	set_process_unhandled_input(false)
 	set_physics_process(false)

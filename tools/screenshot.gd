@@ -4,6 +4,8 @@ func _initialize():
 func run():
 	var m = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(m)
+	if OS.get_environment("SHOT_DEAD") == "1":
+		m.get_node("Player").take_damage(1000)
 	if OS.get_environment("SHOT_WEAPON") == "2":
 		m.get_node("Player").set_weapon(1)
 	m.get_node("EnemySpawner").queue_free()
