@@ -3,7 +3,13 @@ extends Node3D
 
 signal wave_started(wave: int)
 
-@export var enemy_scene: PackedScene = preload("res://scenes/enemy.tscn")
+## Enemy types, parallel arrays: scene i first appears at wave enemy_min_waves[i].
+@export var enemy_scenes: Array[PackedScene] = [
+	preload("res://scenes/enemy.tscn"),
+	preload("res://scenes/enemy_brute.tscn"),
+	preload("res://scenes/enemy_crawler.tscn"),
+]
+@export var enemy_min_waves: Array[int] = [1, 2, 3]
 @export var wave_delay := 3.0
 @export var min_radius := 10.0
 @export var max_radius := 20.0
@@ -29,7 +35,7 @@ func _start_next_wave() -> void:
 	var count := 2 + wave
 	alive = count
 	for i in count:
-		var enemy := enemy_scene.instantiate() as Node3D
+		var enemy := _pick_scene(wave).instantiate() as Node3D
 		var angle := randf() * TAU
 		var radius := randf_range(min_radius, max_radius)
 		# Set the position BEFORE add_child: otherwise the enemy exists at the origin for a
@@ -40,6 +46,17 @@ func _start_next_wave() -> void:
 		add_child(enemy)
 		enemy.tree_exited.connect(_on_enemy_gone)
 	wave_started.emit(wave)
+
+func scenes_for_wave(wave_number: int) -> Array[PackedScene]:
+	var out: Array[PackedScene] = []
+	for i in enemy_scenes.size():
+		if enemy_min_waves[i] <= wave_number:
+			out.append(enemy_scenes[i])
+	return out
+
+func _pick_scene(wave_number: int) -> PackedScene:
+	var pool := scenes_for_wave(wave_number)
+	return pool[randi() % pool.size()]
 
 func _on_enemy_gone() -> void:
 	# tree_exited also fires on scene teardown; ignore it then.

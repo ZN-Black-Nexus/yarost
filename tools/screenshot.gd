@@ -7,6 +7,14 @@ func run():
 	if OS.get_environment("SHOT_WEAPON") == "2":
 		m.get_node("Player").set_weapon(1)
 	m.get_node("EnemySpawner").queue_free()
+	if OS.get_environment("SHOT_ENEMIES") == "1":
+		var x := -3.0
+		for n in ["enemy", "enemy_brute", "enemy_crawler"]:
+			var e: Node3D = (load("res://scenes/%s.tscn" % n) as PackedScene).instantiate()
+			e.position = Vector3(x, 1, -7)
+			e.speed = 0.0
+			m.add_child(e)
+			x += 3.0
 	for i in 30: await process_frame
 	var img = root.get_viewport().get_texture().get_image()
 	print("img ", img.get_size() if img else "null")

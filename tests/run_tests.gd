@@ -33,6 +33,7 @@ func run() -> void:
 	await test_shooting()
 	await test_weapons_and_melee()
 	await test_enemy_attack_and_player_death()
+	await test_enemy_variants()
 	await test_spawner_waves()
 	await test_teardown()
 	print("\n%d checks, %d failures" % [checks, failures])
@@ -216,6 +217,34 @@ func test_enemy_attack_and_player_death() -> void:
 	check(not p.is_physics_processing(), "physics disabled on death")
 	p.take_damage(10)
 	check(p.health == 0, "damage ignored once dead")
+	m.queue_free()
+	await frames(2)
+
+func test_enemy_variants() -> void:
+	print("[enemy variants]")
+	var m := load_main()
+	var sp = m.get_node("EnemySpawner")
+	sp.queue_free()
+	await frames(2)
+	var stats := {}
+	for path in ["enemy", "enemy_brute", "enemy_crawler"]:
+		var inst: Node3D = (load("res://scenes/%s.tscn" % path) as PackedScene).instantiate()
+		inst.position = Vector3(200, 1, 200)
+		m.add_child(inst)
+		await frames(2)
+		check(inst.is_in_group("enemies") and inst.has_method("take_damage"), path + " is a working enemy")
+		check(inst.health == inst.max_health, path + " health initialised (%d)" % inst.health)
+		stats[path] = [inst.max_health, inst.speed, inst.damage]
+		inst.take_damage(inst.max_health)
+		await frames(2)
+		check(not is_instance_valid(inst) or inst.is_queued_for_deletion(), path + " dies at 0 hp")
+	check(stats["enemy_brute"][0] > stats["enemy"][0] and stats["enemy_brute"][1] < stats["enemy"][1], "brute is tankier and slower")
+	check(stats["enemy_crawler"][0] < stats["enemy"][0] and stats["enemy_crawler"][1] > stats["enemy"][1], "crawler is weaker and faster")
+	var s2 = (load("res://scripts/enemy_spawner.gd") as GDScript).new()
+	check(s2.scenes_for_wave(1).size() == 1, "wave 1 spawns only the base enemy")
+	check(s2.scenes_for_wave(2).size() == 2, "brute unlocks at wave 2")
+	check(s2.scenes_for_wave(3).size() == 3, "crawler unlocks at wave 3")
+	s2.free()
 	m.queue_free()
 	await frames(2)
 
