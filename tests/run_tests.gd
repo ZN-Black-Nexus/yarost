@@ -1,0 +1,173 @@
+extends SceneTree
+## Headless checks. Run: ./run_tests.sh   (exit code 0 = all passed)
+
+var failures := 0
+var checks := 0
+
+func check(cond: bool, msg: String) -> void:
+	checks += 1
+	if cond:
+		print("  ok   ", msg)
+	else:
+		failures += 1
+		print("  FAIL ", msg)
+
+func frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+func seconds(t: float) -> void:
+	await create_timer(t).timeout
+
+func load_main() -> Node:
+	var m: Node = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(m)
+	return m
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func run() -> void:
+	await test_input_map()
+	await test_player_and_hud()
+	await test_shooting()
+	await test_enemy_attack_and_player_death()
+	await test_spawner_waves()
+	await test_teardown()
+	print("\n%d checks, %d failures" % [checks, failures])
+	quit(1 if failures > 0 else 0)
+
+func test_input_map() -> void:
+	print("[input map]")
+	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "shoot"]:
+		check(InputMap.has_action(a), "action " + a)
+
+func test_player_and_hud() -> void:
+	print("[player + hud]")
+	var m := load_main()
+	m.get_node("EnemySpawner").set_process(false)
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(1.0)
+	var p = m.get_node("Player")
+	check(p.is_in_group("player"), "player in group")
+	check(p.is_on_floor(), "player rests on ground (y=%.2f)" % p.global_position.y)
+	check(m.get_node("HUD").mouse_filter == Control.MOUSE_FILTER_IGNORE, "HUD mouse_filter Ignore")
+	check(m.get_node("HUD/HealthLabel").text == "Health: 100", "HUD shows Health: 100")
+	# mouse look
+	check(p.mouse_captured, "mouse captured at start")
+	var ev := InputEventMouseMotion.new()
+	ev.relative = Vector2(100, 100000)
+	p._unhandled_input(ev)
+	check(p.pivot.rotation.x >= deg_to_rad(-89.01) and p.pivot.rotation.x <= deg_to_rad(89.01), "pitch clamped")
+	check(absf(p.rotation.y) > 0.01, "yaw changed by mouse")
+	p.pivot.rotation.x = 0.0
+	# movement
+	Input.action_press("move_forward")
+	var before: Vector3 = p.global_position
+	await seconds(0.5)
+	Input.action_release("move_forward")
+	check(p.global_position.distance_to(before) > 1.0, "WASD moves player")
+	# jump
+	Input.action_press("jump")
+	await frames(3)
+	Input.action_release("jump")
+	check(p.global_position.y > 1.0 or p.velocity.y > 0.0, "jump leaves ground")
+	await seconds(1.0)
+	# damage
+	p.take_damage(30)
+	check(p.health == 70 and m.get_node("HUD/HealthLabel").text == "Health: 70", "damage updates health + HUD")
+	m.queue_free()
+	await frames(2)
+
+func test_shooting() -> void:
+	print("[shooting]")
+	var m := load_main()
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.5)
+	var p = m.get_node("Player")
+	var e: Node3D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+	e.speed = 0.0
+	# directly ahead of the camera (player looks down -Z); position set before add_child
+	e.position = Vector3(0, 1.0, -8)
+	m.add_child(e)
+	await frames(2)
+	var shot := InputEventMouseButton.new()
+	shot.button_index = MOUSE_BUTTON_LEFT
+	shot.pressed = true
+	Input.parse_input_event(shot)
+	await frames(2)
+	check(get_nodes_in_group("bullets").size() == 1, "left click spawns a bullet")
+	await seconds(0.6)
+	check(e.health == 20, "bullet hit deals 10 damage (hp=%d)" % e.health)
+	check(get_nodes_in_group("bullets").size() == 0, "bullet freed after hit")
+	for i in 2:
+		p.shoot()
+		await seconds(0.5)
+	check(not is_instance_valid(e) or e.is_queued_for_deletion(), "enemy dies after 3 hits")
+	# lifetime
+	p.shoot()
+	await frames(2)
+	var b := get_nodes_in_group("bullets")[0]
+	await seconds(3.3)
+	check(not is_instance_valid(b), "bullet freed after 3s lifetime")
+	m.queue_free()
+	await frames(2)
+
+func test_enemy_attack_and_player_death() -> void:
+	print("[enemy attack + player death]")
+	var m := load_main()
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.5)
+	var p = m.get_node("Player")
+	var e: Node3D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+	e.position = Vector3(0, 1.0, -6)
+	m.add_child(e)
+	var start: float = (e.global_position - p.global_position).length()
+	await seconds(1.0)
+	check((e.global_position - p.global_position).length() < start - 2.0, "enemy chases player")
+	await seconds(2.0)
+	check(p.health < 100 and p.health % 10 == 0, "enemy melee hits for 10 (hp=%d)" % p.health)
+	p.take_damage(1000)
+	check(p.dead and p.health == 0, "player dies at 0 hp")
+	check(not p.mouse_captured, "mouse freed on death")
+	check(not p.is_physics_processing(), "physics disabled on death")
+	p.take_damage(10)
+	check(p.health == 0, "damage ignored once dead")
+	m.queue_free()
+	await frames(2)
+
+func test_spawner_waves() -> void:
+	print("[spawner]")
+	var m := load_main()
+	var sp = m.get_node("EnemySpawner")
+	sp.wave_delay = 0.3
+	await frames(3)
+	check(sp.wave == 1, "wave 1 started")
+	check(sp.get_child_count() == 3, "wave 1 spawns 3 enemies (%d)" % sp.get_child_count())
+	var p = m.get_node("Player")
+	var ok := true
+	for e in sp.get_children():
+		var d := Vector2(e.global_position.x - p.global_position.x, e.global_position.z - p.global_position.z).length()
+		if d < 9.9 or d > 20.1 or absf(e.global_position.y - 1.0) > 0.2:
+			ok = false
+	check(ok, "enemies spawn in 10-20 ring at y=1")
+	p.set_physics_process(false)  # keep player alive/stationary
+	for e in sp.get_children():
+		e.take_damage(1000)
+	await frames(2)
+	check(sp.alive == 0, "alive counter reaches 0")
+	check(sp.wave == 1, "waits before next wave")
+	await seconds(0.6)
+	check(p.global_position.y < 1.05, "spawning does not launch the player (y=%.2f)" % p.global_position.y)
+	check(sp.wave == 2, "wave 2 started after delay")
+	check(sp.get_child_count() == 4, "wave 2 spawns 4 enemies (%d)" % sp.get_child_count())
+	m.queue_free()
+	await frames(2)
+
+func test_teardown() -> void:
+	print("[teardown]")
+	var m := load_main()
+	await frames(3)
+	m.queue_free()
+	await frames(3)
+	check(not is_instance_valid(m), "scene teardown with live enemies is clean")
