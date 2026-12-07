@@ -29,6 +29,7 @@ func _initialize() -> void:
 
 func run() -> void:
 	await test_input_map()
+	await test_difficulty()
 	await test_player_and_hud()
 	await test_shooting()
 	await test_weapons_and_melee()
@@ -42,9 +43,135 @@ func run() -> void:
 	print("\n%d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)
 
+func with_difficulty(id: String) -> Node:
+	Difficulty.current_id = id
+	var m := load_main()
+	await seconds(0.3)
+	return m
+
+func test_difficulty() -> void:
+	print("[difficulty]")
+	check(Difficulty.ids() == Array(["casual", "normal", "intense"], TYPE_STRING, "", null), "presets: %s" % [Difficulty.ids()])
+	check(Difficulty.current_id == "normal", "default difficulty is normal")
+	for k in Difficulty.DEFAULTS:
+		if k != "name" and k != "description":
+			check(Difficulty.value(k, "normal") == Difficulty.DEFAULTS[k], "normal.%s is the neutral default" % k)
+
+	# enemy + wave scaling
+	var counts := {}
+	var hp := {}
+	var spd := {}
+	for id in ["casual", "normal", "intense"]:
+		var m := await with_difficulty(id)
+		var sp = m.get_node("EnemySpawner")
+		counts[id] = sp.get_child_count()
+		var e: Node3D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+		e.position = Vector3(300, 1, 300)
+		m.add_child(e)
+		await frames(2)
+		hp[id] = e.health
+		spd[id] = e.speed
+		check(m.get_node("Player").max_health == Difficulty.value("player_max_health"), id + ": player max health applied")
+		check(m.get_node("Player").speed == Difficulty.value("player_speed"), id + ": player speed applied")
+		check(m.get_node("Player").health == m.get_node("Player").max_health, id + ": player starts at full health")
+		m.queue_free()
+		await frames(2)
+	check(is_equal_approx(spd["intense"], 6.0) and is_equal_approx(spd["casual"], 3.2), "enemy speed scales (%s)" % [spd])
+	check(hp["casual"] == 21 and hp["normal"] == 30, "enemy hp scales (casual %d / normal %d)" % [hp["casual"], hp["normal"]])
+	check(counts["casual"] == 2 and counts["normal"] == 3 and counts["intense"] == 5, "wave 1 size scales: %s" % [counts])
+
+	# intense: kill-healing, no regen; casual: regen
+	var m := await with_difficulty("intense")
+	var p = m.get_node("Player")
+	m.get_node("EnemySpawner").queue_free()
+	p.take_damage(60)
+	var e1 := make_enemy(m, Vector3(300, 1, 300))
+	await frames(2)
+	e1.take_damage(1000, "gun")
+	check(p.health == 44, "intense: gun kill heals 4 (hp=%d)" % p.health)
+	var e2 := make_enemy(m, Vector3(310, 1, 300))
+	await frames(2)
+	e2.take_damage(1000, "melee")
+	check(p.health == 58, "intense: melee kill heals 14 (hp=%d)" % p.health)
+	var e3 := make_enemy(m, Vector3(320, 1, 300))
+	await frames(2)
+	p.heal(1000)
+	e3.take_damage(1000, "melee")
+	check(p.health == p.max_health, "healing is capped at max health")
+	p.take_damage(10)
+	await seconds(1.2)
+	check(p.health == 90, "intense: no passive regen (hp=%d)" % p.health)
+	check(p.attack_speed == 1.5 and p.dash_cooldown == 0.5, "intense attack speed + dash cooldown")
+	m.queue_free()
+	await frames(2)
+
+	m = await with_difficulty("casual")
+	p = m.get_node("Player")
+	m.get_node("EnemySpawner").queue_free()
+	p.take_damage(100)
+	await seconds(1.5)
+	check(p.health >= 52 and p.health <= 54, "casual: slow regen (hp=%d)" % p.health)
+	m.queue_free()
+	await frames(2)
+
+	# dash (normal)
+	m = await with_difficulty("normal")
+	p = m.get_node("Player")
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.5)
+	var start: Vector3 = p.global_position
+	check(p.try_dash(), "dash starts")
+	check(not p.try_dash(), "dash is on cooldown")
+	await seconds(0.3)
+	var moved: float = p.global_position.distance_to(start)
+	check(moved > 3.0 and moved < 6.0, "dash covers ~4 units (%.1f)" % moved)
+	await seconds(1.0)
+	check(p.try_dash(), "dash available again after cooldown")
+	# knockback
+	await seconds(0.4)
+	p.global_position = Vector3(0, 0.9, 0)
+	await frames(2)
+	var grunt := make_enemy(m, Vector3(0, 1, -2.0))
+	var brute: Node3D = (load("res://scenes/enemy_brute.tscn") as PackedScene).instantiate()
+	brute.speed = 0.0
+	brute.position = Vector3(1.0, 1, -2.0)
+	m.add_child(brute)
+	await seconds(0.3)
+	var g0: float = grunt.global_position.z
+	var b0: float = brute.global_position.z
+	p._attack_cd = 0.0
+	p.set_weapon(1)
+	check(p.melee() == 2, "melee hit both")
+	await seconds(0.4)
+	var gd: float = g0 - grunt.global_position.z
+	var bd: float = b0 - brute.global_position.z
+	check(gd > 0.15, "melee knocks the grunt back (%.2f)" % gd)
+	check(bd < gd * 0.6, "brute resists knockback (%.2f vs %.2f)" % [bd, gd])
+	m.queue_free()
+	await frames(2)
+	Difficulty.current_id = "normal"
+
+	# settings round-trip (uses a throwaway file)
+	GameSettings.path = "user://test_settings.cfg"
+	GameSettings.mouse_sensitivity = 0.005
+	GameSettings.fov = 90.0
+	Difficulty.current_id = "intense"
+	GameSettings.save_settings()
+	GameSettings.mouse_sensitivity = 0.003
+	GameSettings.fov = 75.0
+	Difficulty.current_id = "normal"
+	GameSettings.load_settings()
+	check(is_equal_approx(GameSettings.mouse_sensitivity, 0.005) and GameSettings.fov == 90.0 and Difficulty.current_id == "intense", "settings save/load round trip")
+	DirAccess.remove_absolute(GameSettings.path)
+	GameSettings.path = "user://settings.cfg"
+	GameSettings.mouse_sensitivity = 0.003
+	GameSettings.fov = 75.0
+	Difficulty.current_id = "normal"
+	ThemeLoader.active_override = ""
+
 func test_input_map() -> void:
 	print("[input map]")
-	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "shoot", "weapon_1", "weapon_2", "weapon_next", "weapon_prev", "restart", "toggle_view"]:
+	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "shoot", "weapon_1", "weapon_2", "weapon_next", "weapon_prev", "restart", "toggle_view", "dash"]:
 		check(InputMap.has_action(a), "action " + a)
 
 func test_player_and_hud() -> void:

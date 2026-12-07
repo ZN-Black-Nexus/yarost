@@ -20,6 +20,7 @@ speed = 3.0
 damage = 20
 attack_range = 1.8
 attack_cooldown = 1.4
+knockback_resist = 0.3
 
 [node name="CollisionShape3D" parent="." index="0"]
 shape = SubResource("1")

@@ -19,6 +19,7 @@ var alive := 0
 var _running := true
 
 func _ready() -> void:
+	wave_delay = float(Difficulty.value("wave_delay"))
 	# Defer so the player exists.
 	_start_next_wave.call_deferred()
 
@@ -32,7 +33,7 @@ func _start_next_wave() -> void:
 	if player == null or player.get("dead") == true:
 		return
 	wave += 1
-	var count := 2 + wave
+	var count := maxi(1, roundi((2 + wave) * float(Difficulty.value("wave_size_mult"))))
 	alive = count
 	for i in count:
 		var enemy := _pick_scene(wave).instantiate() as Node3D

@@ -10,16 +10,26 @@ signal died
 @export var damage := 10
 @export var attack_range := 1.5
 @export var attack_cooldown := 1.0
+## 1.0 = full knockback, 0.0 = immovable.
+@export var knockback_resist := 1.0
 
 const GRAVITY := 20.0
+const KNOCKBACK_DECAY := 40.0
 
 var health := 0
 var dead := false
 var _cooldown := 0.0
 var _player: Node3D
+var _knock := Vector3.ZERO
+var last_source := ""
 
 func _ready() -> void:
 	add_to_group("enemies")
+	# Difficulty scales every enemy's stats.
+	max_health = maxi(1, roundi(max_health * float(Difficulty.value("enemy_health_mult"))))
+	speed *= float(Difficulty.value("enemy_speed_mult"))
+	damage = roundi(damage * float(Difficulty.value("enemy_damage_mult")))
+	attack_cooldown *= float(Difficulty.value("enemy_attack_cooldown_mult"))
 	health = max_health
 	_apply_theme_model()
 
@@ -49,9 +59,12 @@ func play_anim(anim_name: String) -> void:
 	if ap and ap.has_animation(anim_name):
 		ap.play(anim_name)
 
-func take_damage(amount: int) -> void:
+## source: "gun", "melee", ... (lets the player reward kills); knockback: impulse velocity.
+func take_damage(amount: int, source: String = "", knockback: Vector3 = Vector3.ZERO) -> void:
 	if dead:
 		return
+	last_source = source
+	_knock += knockback * knockback_resist
 	health -= amount
 	if health <= 0:
 		die()
@@ -63,6 +76,7 @@ func die() -> void:
 		return
 	dead = true
 	died.emit()
+	get_tree().call_group("player", "on_enemy_killed", last_source)
 	($CollisionShape3D as CollisionShape3D).set_deferred("disabled", true)
 	var ap := _anim_player()
 	if ap and ap.has_animation("death"):
@@ -103,4 +117,7 @@ func _physics_process(delta: float) -> void:
 			_player.take_damage(damage)
 			_cooldown = attack_cooldown
 			play_anim("attack")
+	velocity.x += _knock.x
+	velocity.z += _knock.z
+	_knock = _knock.move_toward(Vector3.ZERO, KNOCKBACK_DECAY * delta)
 	move_and_slide()

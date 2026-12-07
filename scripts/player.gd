@@ -4,11 +4,11 @@ signal health_changed(value: int)
 signal died
 signal weapon_changed(weapon_name: String)
 
-const SPEED := 7.0
 const JUMP_VELOCITY := 7.0
 const GRAVITY := 20.0
-const MOUSE_SENSITIVITY := 0.003
-const MAX_HEALTH := 100
+const DASH_SPEED := 28.0
+const DASH_TIME := 0.15
+const MELEE_KNOCKBACK := 5.0
 
 # Weapons, in switch order. Ids are theme-agnostic; the HUD shows the display names.
 const WEAPONS: Array[String] = ["gun", "melee"]
@@ -21,7 +21,18 @@ const MELEE_ARC_DEG := 50.0  # half-angle of the swing cone
 const THIRD_PERSON_OFFSET := Vector3(0.6, 0.4, 3.2)  # camera offset from the pivot
 const MIN_CAMERA_HEIGHT := 0.3
 
-var health := MAX_HEALTH
+var max_health := 100
+var health := 100
+var speed := 7.0
+var regen_per_sec := 0.0
+var heal_on_kill := 0
+var melee_heal_bonus := 0
+var dash_cooldown := 1.0
+var attack_speed := 1.0
+var _regen_acc := 0.0
+var _dash_cd := 0.0
+var _dash_left := 0.0
+var _dash_dir := Vector3.ZERO
 var dead := false
 var mouse_captured := false
 var weapon := 0
@@ -38,6 +49,15 @@ var bullet_scene: PackedScene = preload("res://scenes/bullet.tscn")
 
 func _ready() -> void:
 	add_to_group("player")
+	max_health = int(Difficulty.value("player_max_health"))
+	health = max_health
+	speed = float(Difficulty.value("player_speed"))
+	regen_per_sec = float(Difficulty.value("player_regen_per_sec"))
+	heal_on_kill = int(Difficulty.value("heal_on_kill"))
+	melee_heal_bonus = int(Difficulty.value("melee_heal_bonus"))
+	dash_cooldown = float(Difficulty.value("dash_cooldown"))
+	attack_speed = float(Difficulty.value("attack_speed_mult"))
+	camera.fov = GameSettings.fov
 	set_mouse_captured(true)
 	# HUD is a sibling that readies after us; wait one frame before first update.
 	await get_tree().process_frame
@@ -73,8 +93,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("weapon_prev"):
 		set_weapon((weapon - 1 + WEAPONS.size()) % WEAPONS.size())
 	elif event is InputEventMouseMotion and mouse_captured:
-		rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
-		pivot.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
+		rotate_y(-event.relative.x * GameSettings.mouse_sensitivity)
+		pivot.rotate_x(-event.relative.y * GameSettings.mouse_sensitivity)
 		pivot.rotation.x = clampf(pivot.rotation.x, deg_to_rad(-89.0), deg_to_rad(89.0))
 
 func set_weapon(index: int) -> void:
@@ -121,10 +141,10 @@ func attack() -> void:
 	match WEAPONS[weapon]:
 		"gun":
 			shoot()
-			_attack_cd = GUN_COOLDOWN
+			_attack_cd = GUN_COOLDOWN / attack_speed
 		"melee":
 			melee()
-			_attack_cd = MELEE_COOLDOWN
+			_attack_cd = MELEE_COOLDOWN / attack_speed
 
 ## Hits every living enemy inside a cone in front of the camera. Returns the hit count.
 func melee() -> int:
@@ -140,7 +160,9 @@ func melee() -> int:
 			continue
 		if to_enemy.normalized().dot(forward) < min_dot:
 			continue
-		e.take_damage(MELEE_DAMAGE)
+		var push := to_enemy
+		push.y = 0.0
+		e.take_damage(MELEE_DAMAGE, "melee", push.normalized() * MELEE_KNOCKBACK)
 		hits += 1
 	_swing_animation()
 	return hits
@@ -161,11 +183,48 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 	elif Input.is_action_just_pressed("jump"):
 		velocity.y = JUMP_VELOCITY
+	_dash_cd = maxf(0.0, _dash_cd - delta)
+	if Input.is_action_just_pressed("dash"):
+		try_dash()
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
-	velocity.x = dir.x * SPEED
-	velocity.z = dir.z * SPEED
+	if _dash_left > 0.0:
+		_dash_left -= delta
+		velocity.x = _dash_dir.x * DASH_SPEED
+		velocity.z = _dash_dir.z * DASH_SPEED
+	else:
+		velocity.x = dir.x * speed
+		velocity.z = dir.z * speed
+	if regen_per_sec > 0.0 and health < max_health:
+		_regen_acc += regen_per_sec * delta
+		if _regen_acc >= 1.0:
+			var whole := int(_regen_acc)
+			_regen_acc -= whole
+			heal(whole)
 	move_and_slide()
+
+## Short burst of speed in the movement direction (or forward when standing still).
+func try_dash() -> bool:
+	if dead or _dash_cd > 0.0:
+		return false
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var dir := transform.basis * Vector3(input.x, 0, input.y)
+	if dir.length() < 0.01:
+		dir = -transform.basis.z
+	_dash_dir = dir.normalized()
+	_dash_left = DASH_TIME
+	_dash_cd = dash_cooldown
+	return true
+
+func heal(amount: int) -> void:
+	if dead or amount <= 0:
+		return
+	health = mini(max_health, health + amount)
+	_update_hud()
+
+## Called (via group) by an enemy that just died; source is how it was killed.
+func on_enemy_killed(source: String) -> void:
+	heal(heal_on_kill + (melee_heal_bonus if source == "melee" else 0))
 
 func take_damage(amount: int) -> void:
 	if dead:
