@@ -6,7 +6,7 @@ extends Node3D
 @onready var hud = $HUD
 
 func _ready() -> void:
-	ThemeLoader.apply_to_world($Ground, $WorldEnvironment)
+	ThemeLoader.apply_to_world(self)
 	spawner.wave_started.connect(hud.set_wave)
 	player.died.connect(_on_player_died)
 	hud.restart_requested.connect(restart)

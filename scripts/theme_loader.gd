@@ -32,7 +32,12 @@ static func list_themes() -> Array[String]:
 static func read_info(theme_name: String = "") -> Dictionary:
 	var cfg := ConfigFile.new()
 	cfg.load(theme_dir(theme_name) + "/theme.cfg")
+	var raw_env := {}
+	if cfg.has_section("environment"):
+		for k in cfg.get_section_keys("environment"):
+			raw_env[k] = cfg.get_value("environment", k)
 	return {
+		"env": raw_env,
 		"name": cfg.get_value("info", "name", theme_name if theme_name != "" else active_theme()),
 		"description": cfg.get_value("info", "description", ""),
 		"author": cfg.get_value("info", "author", ""),
@@ -69,25 +74,88 @@ static func load_texture(file_name: String) -> Texture2D:
 	push_warning("Theme texture not found: " + path)
 	return null
 
-static func apply_to_world(ground: MeshInstance3D, world_env: WorldEnvironment) -> void:
+## Applies the active theme to a world scene (expects children named Ground,
+## WorldEnvironment, DirectionalLight3D, Player). Everything it changes is duplicated first:
+## scene resources are shared between instances and must not leak into the next run.
+static func apply_to_world(world: Node3D) -> void:
 	var info := read_info()
-	var sky_tex := load_texture(info["sky"])
-	if sky_tex and world_env and world_env.environment:
-		var mat := PanoramaSkyMaterial.new()
-		mat.panorama = sky_tex
-		var sky := Sky.new()
-		sky.sky_material = mat
-		world_env.environment.sky = sky
-		world_env.environment.background_mode = Environment.BG_SKY
-	var mat3d := ground.get_surface_override_material(0) as StandardMaterial3D if ground else null
-	if mat3d:
-		var tex := load_texture(info["ground_texture"])
-		if tex:
-			mat3d.albedo_texture = tex
-			var s: float = info["ground_uv_scale"]
-			mat3d.uv1_scale = Vector3(s, s, 1.0)
-		if info["ground_color"] is Color:
-			mat3d.albedo_color = info["ground_color"]
+	var env: Dictionary = info["env"]
+	var ground := world.get_node_or_null("Ground") as MeshInstance3D
+	var world_env := world.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	var sun := world.get_node_or_null("DirectionalLight3D") as DirectionalLight3D
+
+	if world_env and world_env.environment:
+		var e := world_env.environment.duplicate() as Environment
+		world_env.environment = e
+		var sky_tex := load_texture(str(env.get("sky", "")))
+		if sky_tex:
+			var pmat := PanoramaSkyMaterial.new()
+			pmat.panorama = sky_tex
+			var sky := Sky.new()
+			sky.sky_material = pmat
+			e.sky = sky
+			e.background_mode = Environment.BG_SKY
+		elif env.has("sky_top_color") or env.has("sky_horizon_color"):
+			var mat := ProceduralSkyMaterial.new()
+			mat.sky_top_color = env.get("sky_top_color", mat.sky_top_color)
+			mat.sky_horizon_color = env.get("sky_horizon_color", mat.sky_horizon_color)
+			mat.ground_horizon_color = env.get("sky_horizon_color", mat.ground_horizon_color)
+			mat.ground_bottom_color = env.get("sky_top_color", mat.ground_bottom_color)
+			var sky2 := Sky.new()
+			sky2.sky_material = mat
+			e.sky = sky2
+			e.background_mode = Environment.BG_SKY
+		if env.has("fog_enabled"):
+			e.fog_enabled = bool(env["fog_enabled"])
+		if env.has("fog_color"):
+			e.fog_light_color = env["fog_color"]
+		if env.has("fog_density"):
+			e.fog_density = float(env["fog_density"])
+		if env.has("ambient_color"):
+			e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			e.ambient_light_color = env["ambient_color"]
+		if env.has("ambient_energy"):
+			e.ambient_light_energy = float(env["ambient_energy"])
+
+	if sun:
+		if env.has("sun_color"):
+			sun.light_color = env["sun_color"]
+		if env.has("sun_energy"):
+			sun.light_energy = float(env["sun_energy"])
+		if env.has("sun_rotation_degrees"):
+			sun.rotation_degrees = env["sun_rotation_degrees"]
+
+	if ground:
+		var mat3d := ground.get_surface_override_material(0) as StandardMaterial3D
+		if mat3d:
+			mat3d = mat3d.duplicate() as StandardMaterial3D
+			ground.set_surface_override_material(0, mat3d)
+			var tex := load_texture(str(env.get("ground_texture", "")))
+			if tex:
+				mat3d.albedo_texture = tex
+				var s: float = info["ground_uv_scale"]
+				mat3d.uv1_scale = Vector3(s, s, 1.0)
+			if env.get("ground_color") is Color:
+				mat3d.albedo_color = env["ground_color"]
+		if bool(env.get("hide_default_ground", false)):
+			world.remove_child(ground)
+			ground.queue_free()
+
+	# Optional level scene: extra geometry/props, its own floor and a PlayerSpawn marker.
+	var level_file := str(env.get("level", ""))
+	if level_file != "":
+		var path := "%s/%s" % [theme_dir(), level_file]
+		var scene := load(path) as PackedScene if ResourceLoader.exists(path) else null
+		if scene == null:
+			push_warning("Theme level failed to load: " + path)
+		else:
+			var level := scene.instantiate()
+			level.name = "Level"
+			world.add_child(level)
+			var spawn := level.find_child("PlayerSpawn", true, false) as Node3D
+			var player := world.get_node_or_null("Player") as Node3D
+			if spawn and player:
+				player.global_position = spawn.global_position
 
 ## Human-readable problems with a theme pack (empty = fine). Used by tests and modders.
 static func validate_theme(theme_name: String) -> Array[String]:
@@ -96,9 +164,18 @@ static func validate_theme(theme_name: String) -> Array[String]:
 	if not FileAccess.file_exists(dir + "/theme.cfg"):
 		problems.append("missing theme.cfg")
 	var info := read_info(theme_name)
-	for key in ["sky", "ground_texture"]:
-		if info[key] != "" and not FileAccess.file_exists("%s/%s" % [dir, info[key]]):
-			problems.append("%s file not found: %s" % [key, info[key]])
+	for key in ["sky", "ground_texture", "level"]:
+		var file := str(info["env"].get(key, ""))
+		if file != "" and not FileAccess.file_exists("%s/%s" % [dir, file]):
+			problems.append("%s file not found: %s" % [key, file])
+	for key in ["fog_color", "ambient_color", "sun_color", "sky_top_color", "sky_horizon_color", "ground_color"]:
+		if info["env"].has(key) and not (info["env"][key] is Color):
+			problems.append("%s must be a Color(...)" % key)
+	if info["env"].has("level"):
+		var lp := "%s/%s" % [dir, info["env"]["level"]]
+		var ls := load(lp) as PackedScene if ResourceLoader.exists(lp) else null
+		if ls == null:
+			problems.append("level scene cannot be loaded")
 	var enemies_dir := dir + "/enemies"
 	if DirAccess.dir_exists_absolute(enemies_dir):
 		for f in DirAccess.get_files_at(enemies_dir):

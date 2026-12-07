@@ -38,12 +38,41 @@ description="..."
 author="..."
 license="CC0"            ; assets must be CC0 / CC-BY or similarly free
 
-[environment]
-sky="sky.png"
+[environment]            ; every key is optional
+sky="sky.png"            ; equirectangular panorama, OR:
+sky_top_color=Color(0.05, 0.05, 0.15, 1)       ; procedural sky from two colours
+sky_horizon_color=Color(0.3, 0.15, 0.3, 1)
 ground_texture="ground.png"
-ground_uv_scale=400.0     ; texture repeats per 2000-unit ground; 400 = 5-unit tiles
-ground_color=Color(1, 1, 1, 1)   ; optional tint
+ground_uv_scale=400.0    ; repeats per 2000-unit ground; 400 = 5-unit tiles
+ground_color=Color(1, 1, 1, 1)                 ; tint
+fog_enabled=true
+fog_color=Color(0.15, 0.1, 0.2, 1)
+fog_density=0.02
+ambient_color=Color(0.3, 0.25, 0.4, 1)
+ambient_energy=0.8
+sun_color=Color(1, 1, 1, 1)
+sun_energy=1.0
+sun_rotation_degrees=Vector3(-50, 30, 0)
+level="level.tscn"       ; extra geometry / a whole arena, see below
+hide_default_ground=true ; remove the built-in 2000x2000 floor (use with level=)
 ```
+
+## Changing the floor and environment
+
+Three levels, use whichever you need:
+
+1. **Re-skin the default floor**: `ground_texture`, `ground_uv_scale`, `ground_color`.
+2. **Re-light the world**: sky, fog, ambient and sun keys above.
+3. **Bring your own level**: set `level="level.tscn"`. Its root can be any `Node3D` and is added
+   to the world as `Level`. Use `StaticBody3D` + collision shapes for anything solid (floors,
+   walls, props). If it has its own floor, also set `hide_default_ground=true`.
+   - Add a `Marker3D` named **`PlayerSpawn`** anywhere inside it to choose where the player
+     starts. Enemy waves spawn 10-20 units around the player, so keep that much walkable space
+     (and walls beyond it) around the spawn.
+   - Gameplay does not read anything else from the level, so levels are free-form.
+
+`mods/example_arena/` is a complete environment-only example (own floor, walls, pillars, lighting
+and spawn); `mods/example_blocky/` shows props, fog and textures.
 
 ## Enemy models
 
@@ -81,4 +110,4 @@ print(ThemeLoader.validate_theme("my_theme"))   # [] means no problems
 - Packs are loaded from `res://mods/`, so they ship inside the game's pack file. Loading packs
   from outside the game (user folder, Steam Workshop) is a later milestone.
 - There is no scripting API for mods. Packs are assets only.
-- Levels (beyond sky and ground) are not themeable yet.
+- One level per theme for now; there is no level selection or multi-room logic yet.

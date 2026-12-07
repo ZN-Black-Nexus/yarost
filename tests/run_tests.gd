@@ -37,6 +37,7 @@ func run() -> void:
 	await test_enemy_attack_and_player_death()
 	await test_enemy_variants()
 	await test_theme_packs()
+	await test_theme_environment()
 	await test_spawner_waves()
 	await test_game_over_and_restart()
 	await test_menus()
@@ -487,6 +488,70 @@ func test_theme_packs() -> void:
 	await seconds(0.7)
 	check(not is_instance_valid(e) or e.is_queued_for_deletion(), "enemy freed after death animation")
 	ThemeLoader.active_override = ""
+	m.queue_free()
+	await frames(2)
+
+func test_theme_environment() -> void:
+	print("[theme environment]")
+	for t in ["example_blocky", "example_arena"]:
+		check(ThemeLoader.validate_theme(t).is_empty(), t + " validates: %s" % [ThemeLoader.validate_theme(t)])
+
+	# --- blocky: fog, sun, props, default ground kept
+	ThemeLoader.active_override = "example_blocky"
+	var m := load_main()
+	m.get_node("EnemySpawner").queue_free()
+	await frames(3)
+	var env: Environment = m.get_node("WorldEnvironment").environment
+	check(env.fog_enabled and is_equal_approx(env.fog_density, 0.008), "fog applied from theme")
+	check(m.get_node("DirectionalLight3D").light_color.is_equal_approx(Color(1, 0.7, 0.5, 1)), "sun colour applied")
+	check(m.get_node_or_null("Level") != null and m.get_node("Level").get_child_count() == 8, "level props added")
+	check(m.get_node_or_null("Ground") != null, "default ground kept when not hidden")
+	m.queue_free()
+	await frames(2)
+
+	# --- arena: own floor, ground hidden, procedural sky, spawn marker, walls
+	ThemeLoader.active_override = "example_arena"
+	m = load_main()
+	var sp = m.get_node("EnemySpawner")
+	sp.wave_delay = 0.3
+	await seconds(1.0)
+	check(m.get_node_or_null("Ground") == null, "default ground hidden")
+	var sky_mat = m.get_node("WorldEnvironment").environment.sky.sky_material
+	check(sky_mat is ProceduralSkyMaterial and sky_mat.sky_top_color.is_equal_approx(Color(0.05, 0.05, 0.15, 1)), "procedural sky colours applied")
+	var amb: Environment = m.get_node("WorldEnvironment").environment
+	check(amb.ambient_light_source == Environment.AMBIENT_SOURCE_COLOR and is_equal_approx(amb.ambient_light_energy, 0.8), "ambient light applied")
+	check(m.get_node("DirectionalLight3D").rotation_degrees.is_equal_approx(Vector3(-50, 30, 0)), "sun rotation applied")
+	var p = m.get_node("Player")
+	check(absf(p.global_position.z - 8.0) < 0.5 and p.is_on_floor(), "player placed at PlayerSpawn and stands on the theme floor (%s)" % p.global_position)
+	check(sp.get_child_count() == 3, "wave spawns in the arena")
+	# enemies stay inside the walls (they chase the player; none may fall out of the world)
+	await seconds(1.5)
+	var inside := true
+	for e in sp.get_children():
+		if e.global_position.y < -0.5 or absf(e.global_position.x) > 40 or absf(e.global_position.z) > 40:
+			inside = false
+	check(inside, "enemies stay in the arena")
+	# walls are solid
+	p.global_position = Vector3(0, 1, 38)
+	await frames(3)
+	Input.action_press("move_back")  # +Z, into the south wall
+	await seconds(1.0)
+	Input.action_release("move_back")
+	check(p.global_position.z < 39.4, "wall blocks the player (z=%.2f)" % p.global_position.z)
+	m.queue_free()
+	await frames(2)
+
+	# --- no leakage: default theme after the others must be pristine
+	ThemeLoader.active_override = ""
+	m = load_main()
+	m.get_node("EnemySpawner").queue_free()
+	await frames(3)
+	var denv: Environment = m.get_node("WorldEnvironment").environment
+	check(not denv.fog_enabled, "no fog leaked into the default theme")
+	check(not (denv.sky.sky_material is PanoramaSkyMaterial) and denv.sky.sky_material.sky_top_color != Color(0.05, 0.05, 0.15, 1), "no sky leaked into the default theme")
+	var gm := (m.get_node("Ground") as MeshInstance3D).get_surface_override_material(0) as StandardMaterial3D
+	check(gm.albedo_texture == null, "no ground texture leaked into the default theme")
+	check(m.get_node_or_null("Level") == null and m.get_node("DirectionalLight3D").light_energy == 1.0, "no level or sun changes leaked")
 	m.queue_free()
 	await frames(2)
 
