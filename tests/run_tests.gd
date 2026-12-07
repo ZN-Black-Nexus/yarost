@@ -39,6 +39,7 @@ func run() -> void:
 	await test_theme_packs()
 	await test_spawner_waves()
 	await test_game_over_and_restart()
+	await test_menus()
 	await test_teardown()
 	print("\n%d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -553,6 +554,110 @@ func test_game_over_and_restart() -> void:
 	check(m3 != null and m3 != m2, "restart button also restarts")
 	current_scene = null
 	m3.queue_free()
+	await frames(2)
+
+func test_menus() -> void:
+	print("[menus]")
+	GameSettings.path = "user://test_settings.cfg"
+	Difficulty.current_id = "normal"
+	ThemeLoader.active_override = ""
+	var menu: Control = (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	await frames(3)
+	check(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/main_menu.tscn", "game starts on the main menu")
+	check(menu.difficulty_option.item_count == 3 and menu.theme_option.item_count >= 2, "menu lists difficulties + themes")
+	menu.difficulty_option.select(2)
+	menu.difficulty_option.item_selected.emit(2)
+	check(Difficulty.current_id == "intense" and menu.difficulty_desc.text != "", "picking Intense selects it + shows description")
+	for i in menu.theme_option.item_count:
+		if menu.theme_option.get_item_metadata(i) == "example_blocky":
+			menu.theme_option.select(i)
+			menu.theme_option.item_selected.emit(i)
+	check(ThemeLoader.active_theme() == "example_blocky", "picking a theme activates it")
+	menu.options_button.pressed.emit()
+	check(menu.options_panel.visible, "options panel opens")
+	menu.options_panel.sens_slider.value = 5.0
+	menu.options_panel.fov_slider.value = 100.0
+	check(is_equal_approx(GameSettings.mouse_sensitivity, 0.005) and GameSettings.fov == 100.0, "sliders edit settings")
+	menu.options_panel.back_button.pressed.emit()
+	check(not menu.options_panel.visible, "options panel closes")
+	menu.play_button.pressed.emit()
+	await seconds(0.5)
+	var m := root.get_node_or_null("Main")
+	check(m != null and not is_instance_valid(menu), "Play loads the game")
+	var p = m.get_node("Player")
+	check(p.speed == 11.0 and p.camera.fov == 100.0, "chosen difficulty + FOV reach the game")
+	check(m.get_node("WorldEnvironment").environment.sky.sky_material is PanoramaSkyMaterial, "chosen theme reaches the game")
+	current_scene = m
+
+	# --- pause menu
+	var pm = m.get_node("PauseMenu")
+	m.get_node("EnemySpawner").queue_free()
+	var e := make_enemy(m, Vector3(30, 1, 0))
+	e.speed = 4.0
+	await seconds(0.3)
+	check(not pm.visible and not paused, "not paused at start")
+	press("pause")
+	await frames(2)
+	check(pm.visible and paused and not p.mouse_captured, "Esc pauses and frees the mouse")
+	var x0: float = e.global_position.x
+	await seconds(0.5)
+	check(is_equal_approx(e.global_position.x, x0), "enemies freeze while paused")
+	pm.options_button.pressed.emit()
+	press("pause")
+	await frames(2)
+	check(not pm.options_panel.visible and paused, "Esc inside options closes only the options")
+	pm.options_button.pressed.emit()
+	pm.options_panel.fov_slider.value = 90.0
+	check(p.camera.fov == 90.0, "FOV changes apply live")
+	pm.options_panel.back_button.pressed.emit()
+	press("pause")
+	await frames(2)
+	check(not pm.visible and not paused and p.mouse_captured, "Esc resumes and recaptures the mouse")
+	await seconds(0.3)
+	check(absf(e.global_position.x - x0) > 0.3, "enemies move again after resume")
+	pm.open()
+	pm.resume_button.pressed.emit()
+	check(not paused, "Resume button works")
+	# restart from pause
+	pm.open()
+	pm.restart_button.pressed.emit()
+	await seconds(0.6)
+	var m2 := root.get_node_or_null("Main")
+	check(m2 != null and m2 != m and not paused, "pause > Restart reloads a fresh, unpaused game")
+	current_scene = m2
+	# cannot pause when dead
+	m2.get_node("Player").take_damage(1000)
+	press("pause")
+	await frames(2)
+	check(not paused and not m2.get_node("PauseMenu").visible, "cannot pause while dead")
+	# game over > main menu
+	m2.get_node("HUD").menu_button.pressed.emit()
+	await seconds(0.6)
+	var menu2 := root.get_node_or_null("MainMenu")
+	check(menu2 != null and root.get_node_or_null("Main") == null, "game over > Main Menu returns to the menu")
+	check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "mouse visible in the menu")
+	current_scene = menu2
+	# pause > main menu
+	menu2.play_button.pressed.emit()
+	await seconds(0.5)
+	var m3 := root.get_node("Main")
+	current_scene = m3
+	m3.get_node("PauseMenu").open()
+	m3.get_node("PauseMenu").menu_button.pressed.emit()
+	await seconds(0.6)
+	check(root.get_node_or_null("MainMenu") != null and not paused, "pause > Main Menu returns to the menu, unpaused")
+	check(not is_instance_valid(m3), "old game freed")
+	check(root.get_node("MainMenu").quit_button.text == "Quit", "quit button present")
+	root.get_node("MainMenu").queue_free()
+	current_scene = null
+	DirAccess.remove_absolute(GameSettings.path)
+	GameSettings.path = "user://settings.cfg"
+	GameSettings.mouse_sensitivity = 0.003
+	GameSettings.fov = 75.0
+	Difficulty.current_id = "normal"
+	ThemeLoader.active_override = ""
 	await frames(2)
 
 func test_teardown() -> void:

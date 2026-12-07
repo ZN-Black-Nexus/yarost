@@ -1,6 +1,7 @@
 extends Control
 
 signal restart_requested
+signal menu_requested
 
 @onready var health_label: Label = $HealthLabel
 @onready var weapon_label: Label = $WeaponLabel
@@ -8,10 +9,12 @@ signal restart_requested
 @onready var game_over: Control = $GameOver
 @onready var game_over_text: Label = $GameOver/VBox/Summary
 @onready var restart_button: Button = $GameOver/VBox/RestartButton
+@onready var menu_button: Button = $GameOver/VBox/MenuButton
 
 func _ready() -> void:
 	game_over.visible = false
 	restart_button.pressed.connect(func(): restart_requested.emit())
+	menu_button.pressed.connect(func(): menu_requested.emit())
 
 func set_health(value: int) -> void:
 	health_label.text = "Health: %d" % value

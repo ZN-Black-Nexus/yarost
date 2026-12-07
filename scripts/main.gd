@@ -10,6 +10,7 @@ func _ready() -> void:
 	spawner.wave_started.connect(hud.set_wave)
 	player.died.connect(_on_player_died)
 	hud.restart_requested.connect(restart)
+	hud.menu_requested.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 
 func _on_player_died() -> void:
 	var wave: int = spawner.wave if is_instance_valid(spawner) else 0

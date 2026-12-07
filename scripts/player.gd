@@ -75,9 +75,7 @@ func _update_hud() -> void:
 	health_changed.emit(health)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:
-		set_mouse_captured(false)
-	elif event.is_action_pressed("shoot"):
+	if event.is_action_pressed("shoot"):
 		if not mouse_captured:
 			set_mouse_captured(true)
 		else:

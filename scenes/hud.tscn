@@ -110,3 +110,7 @@ horizontal_alignment = 1
 [node name="RestartButton" type="Button" parent="GameOver/VBox"]
 layout_mode = 2
 text = "Restart (R)"
+
+[node name="MenuButton" type="Button" parent="GameOver/VBox"]
+layout_mode = 2
+text = "Main Menu"
