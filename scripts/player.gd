@@ -4,10 +4,17 @@ signal health_changed(value: int)
 signal died
 signal weapon_changed(weapon_name: String)
 
-const JUMP_VELOCITY := 7.0
-const GRAVITY := 20.0
-const DASH_SPEED := 28.0
+const JUMP_VELOCITY := 11.0
+const GRAVITY := 28.0
+const DASH_SPEED := 38.0
 const DASH_TIME := 0.15
+const GROUND_ACCEL_MULT := 10.0  # x speed per second: snappy, reaches top speed in ~0.1s
+const AIR_ACCEL_MULT := 4.0
+const AIR_DRAG := 6.0            # slow bleed-off when carrying more speed than running (slide-jumps)
+const SLIDE_TIME := 0.8
+const SLIDE_BOOST := 1.6
+const STAND_HEIGHT := 0.7
+const SLIDE_HEIGHT := 0.15
 const MELEE_KNOCKBACK := 5.0
 
 # Weapons, in switch order. Ids are theme-agnostic; the HUD shows the display names.
@@ -33,8 +40,13 @@ var _regen_acc := 0.0
 var _body_ap: AnimationPlayer
 var _weapon_aps := {}
 var _body_lock := 0.0
-var _dash_cd := 0.0
+var max_dash_charges := 3
+var dash_charges := 3
+var _dash_recharge := 0.0
 var _dash_left := 0.0
+var _slide_left := 0.0
+var _slide_dir := Vector3.ZERO
+var _slide_speed := 0.0
 var _dash_dir := Vector3.ZERO
 var dead := false
 var mouse_captured := false
@@ -59,6 +71,8 @@ func _ready() -> void:
 	heal_on_kill = int(Difficulty.value("heal_on_kill"))
 	melee_heal_bonus = int(Difficulty.value("melee_heal_bonus"))
 	dash_cooldown = float(Difficulty.value("dash_cooldown"))
+	max_dash_charges = int(Difficulty.value("dash_charges"))
+	dash_charges = max_dash_charges
 	attack_speed = float(Difficulty.value("attack_speed_mult"))
 	camera.fov = GameSettings.fov
 	_apply_theme_models()
@@ -129,6 +143,8 @@ func _update_hud() -> void:
 	if hud and hud.has_method("set_health"):
 		hud.set_health(health)
 		hud.set_weapon(WEAPON_NAMES[weapon])
+		if hud.has_method("set_dash"):
+			hud.set_dash(dash_charges, max_dash_charges)
 	health_changed.emit(health)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -137,6 +153,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			set_mouse_captured(true)
 		else:
 			attack()
+	elif event.is_action_pressed("slide"):
+		try_slide()
 	elif event.is_action_pressed("toggle_view"):
 		set_first_person(not first_person)
 	elif event.is_action_pressed("weapon_1"):
@@ -243,7 +261,8 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 	elif Input.is_action_just_pressed("jump"):
 		velocity.y = JUMP_VELOCITY
-	_dash_cd = maxf(0.0, _dash_cd - delta)
+		_slide_left = 0.0  # jumping out of a slide keeps the momentum
+	_recharge_dash(delta)
 	if Input.is_action_just_pressed("dash"):
 		try_dash()
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
@@ -252,9 +271,18 @@ func _physics_process(delta: float) -> void:
 		_dash_left -= delta
 		velocity.x = _dash_dir.x * DASH_SPEED
 		velocity.z = _dash_dir.z * DASH_SPEED
+		if _dash_left <= 0.0:  # crisp end: back to running speed, no skid
+			velocity.x = dir.x * speed
+			velocity.z = dir.z * speed
+	elif _slide_left > 0.0:
+		var t := _slide_left / SLIDE_TIME
+		var slide_now := lerpf(speed * 0.9, _slide_speed, t)
+		velocity.x = _slide_dir.x * slide_now
+		velocity.z = _slide_dir.z * slide_now
+		_slide_left -= delta
 	else:
-		velocity.x = dir.x * speed
-		velocity.z = dir.z * speed
+		_accelerate(dir, delta)
+	pivot.position.y = move_toward(pivot.position.y, SLIDE_HEIGHT if _slide_left > 0.0 else STAND_HEIGHT, 6.0 * delta)
 	if regen_per_sec > 0.0 and health < max_health:
 		_regen_acc += regen_per_sec * delta
 		if _regen_acc >= 1.0:
@@ -264,9 +292,31 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	_update_body_locomotion(delta)
 
-## Short burst of speed in the movement direction (or forward when standing still).
+## Momentum movement: fast acceleration toward the wanted velocity, weaker control in the air,
+## and speed gained from slides/dashes is bled off slowly in the air.
+func _accelerate(dir: Vector3, delta: float) -> void:
+	var target := Vector2(dir.x, dir.z) * speed
+	var cur := Vector2(velocity.x, velocity.z)
+	var rate := speed * (GROUND_ACCEL_MULT if is_on_floor() else AIR_ACCEL_MULT)
+	if not is_on_floor() and cur.length() > speed:
+		rate = AIR_DRAG
+	cur = cur.move_toward(target, rate * delta)
+	velocity.x = cur.x
+	velocity.z = cur.y
+
+func _recharge_dash(delta: float) -> void:
+	if dash_charges >= max_dash_charges:
+		_dash_recharge = 0.0
+		return
+	_dash_recharge += delta
+	if _dash_recharge >= dash_cooldown:
+		_dash_recharge = 0.0
+		dash_charges += 1
+		_update_hud()
+
+## Burst of speed in the movement direction (or forward when standing still). Costs one charge.
 func try_dash() -> bool:
-	if dead or _dash_cd > 0.0:
+	if dead or dash_charges <= 0 or _dash_left > 0.0:
 		return false
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := transform.basis * Vector3(input.x, 0, input.y)
@@ -274,8 +324,24 @@ func try_dash() -> bool:
 		dir = -transform.basis.z
 	_dash_dir = dir.normalized()
 	_dash_left = DASH_TIME
-	_dash_cd = dash_cooldown
+	_slide_left = 0.0
+	dash_charges -= 1
+	_update_hud()
 	_body_oneshot("dash")
+	return true
+
+## Low, fast slide along the current direction. Jump out of it to keep the speed.
+func try_slide() -> bool:
+	if dead or not is_on_floor() or _slide_left > 0.0 or _dash_left > 0.0:
+		return false
+	var h := Vector3(velocity.x, 0.0, velocity.z)
+	var dir := h.normalized() if h.length() > 1.0 else (transform.basis * Vector3(
+		Input.get_axis("move_left", "move_right"), 0, Input.get_axis("move_forward", "move_back")))
+	if dir.length() < 0.01:
+		dir = -transform.basis.z
+	_slide_dir = dir.normalized()
+	_slide_speed = speed * SLIDE_BOOST
+	_slide_left = SLIDE_TIME
 	return true
 
 func heal(amount: int) -> void:

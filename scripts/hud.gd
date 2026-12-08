@@ -6,6 +6,7 @@ signal menu_requested
 @onready var health_label: Label = $HealthLabel
 @onready var weapon_label: Label = $WeaponLabel
 @onready var wave_label: Label = $WaveLabel
+@onready var dash_label: Label = $DashLabel
 @onready var game_over: Control = $GameOver
 @onready var game_over_text: Label = $GameOver/VBox/Summary
 @onready var restart_button: Button = $GameOver/VBox/RestartButton
@@ -30,3 +31,6 @@ func show_game_over(wave: int) -> void:
 	game_over.visible = true
 	$CrosshairH.visible = false
 	$CrosshairV.visible = false
+
+func set_dash(charges: int, max_charges: int) -> void:
+	dash_label.text = "Dash: " + "O".repeat(charges) + "-".repeat(maxi(0, max_charges - charges))

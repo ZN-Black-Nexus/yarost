@@ -114,3 +114,12 @@ text = "Restart (R)"
 [node name="MenuButton" type="Button" parent="GameOver/VBox"]
 layout_mode = 2
 text = "Main Menu"
+
+[node name="DashLabel" type="Label" parent="."]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 100.0
+offset_right = 220.0
+offset_bottom = 126.0
+mouse_filter = 2
+text = "Dash: OOO"

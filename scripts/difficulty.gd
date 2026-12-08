@@ -7,8 +7,8 @@ const DEFAULTS := {
 	"name": "Normal", "description": "",
 	"enemy_health_mult": 1.0, "enemy_speed_mult": 1.0, "enemy_damage_mult": 1.0,
 	"enemy_attack_cooldown_mult": 1.0, "wave_size_mult": 1.0, "wave_delay": 3.0,
-	"player_max_health": 100, "player_speed": 7.0, "player_regen_per_sec": 0.0,
-	"heal_on_kill": 0, "melee_heal_bonus": 0, "dash_cooldown": 1.0, "attack_speed_mult": 1.0,
+	"player_max_health": 100, "player_speed": 13.0, "player_regen_per_sec": 0.0,
+	"heal_on_kill": 0, "melee_heal_bonus": 0, "dash_charges": 3, "dash_cooldown": 1.0, "glory_heal": 25, "stagger_threshold": 0.3, "attack_speed_mult": 1.0,
 }
 
 static var current_id := "normal"

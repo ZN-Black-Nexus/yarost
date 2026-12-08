@@ -28,22 +28,34 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
-	await test_input_map()
-	await test_difficulty()
-	await test_player_and_hud()
-	await test_shooting()
-	await test_weapons_and_melee()
-	await test_view_toggle()
-	await test_enemy_attack_and_player_death()
-	await test_enemy_variants()
-	await test_theme_packs()
-	await test_theme_environment()
-	await test_player_animation_hooks()
-	await test_real_model_theme()
-	await test_spawner_waves()
-	await test_game_over_and_restart()
-	await test_menus()
-	await test_teardown()
+	# TESTS=name1,name2 runs only those (substring match), e.g. TESTS=glory ./run_tests.sh
+	var only := OS.get_environment("TESTS").split(",", false)
+	var all := {
+		"test_input_map": test_input_map,
+		"test_difficulty": test_difficulty,
+		"test_player_and_hud": test_player_and_hud,
+		"test_shooting": test_shooting,
+		"test_weapons_and_melee": test_weapons_and_melee,
+		"test_movement": test_movement,
+	"test_view_toggle": test_view_toggle,
+		"test_enemy_attack_and_player_death": test_enemy_attack_and_player_death,
+		"test_enemy_variants": test_enemy_variants,
+		"test_theme_packs": test_theme_packs,
+		"test_theme_environment": test_theme_environment,
+		"test_player_animation_hooks": test_player_animation_hooks,
+		"test_real_model_theme": test_real_model_theme,
+		"test_spawner_waves": test_spawner_waves,
+		"test_game_over_and_restart": test_game_over_and_restart,
+		"test_menus": test_menus,
+		"test_teardown": test_teardown,
+	}
+	for n in all:
+		var wanted := only.is_empty()
+		for o in only:
+			if o in n:
+				wanted = true
+		if wanted:
+			await all[n].call()
 	print("\n%d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -80,7 +92,10 @@ func test_difficulty() -> void:
 		check(m.get_node("Player").health == m.get_node("Player").max_health, id + ": player starts at full health")
 		m.queue_free()
 		await frames(2)
-	check(is_equal_approx(spd["intense"], 6.0) and is_equal_approx(spd["casual"], 3.2), "enemy speed scales (%s)" % [spd])
+	var probe: Node = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+	var base_speed: float = probe.speed
+	probe.free()
+	check(is_equal_approx(spd["intense"], base_speed * 1.5) and is_equal_approx(spd["casual"], base_speed * 0.8) and is_equal_approx(spd["normal"], base_speed), "enemy speed scales (%s, base %.1f)" % [spd, base_speed])
 	check(hp["casual"] == 21 and hp["normal"] == 30, "enemy hp scales (casual %d / normal %d)" % [hp["casual"], hp["normal"]])
 	check(counts["casual"] == 2 and counts["normal"] == 3 and counts["intense"] == 5, "wave 1 size scales: %s" % [counts])
 
@@ -105,7 +120,7 @@ func test_difficulty() -> void:
 	p.take_damage(10)
 	await seconds(1.2)
 	check(p.health == 90, "intense: no passive regen (hp=%d)" % p.health)
-	check(p.attack_speed == 1.5 and p.dash_cooldown == 0.5, "intense attack speed + dash cooldown")
+	check(p.attack_speed == 1.5 and p.dash_cooldown == 0.6 and p.max_dash_charges == 4, "intense attack speed + dash charges")
 	m.queue_free()
 	await frames(2)
 
@@ -173,9 +188,84 @@ func test_difficulty() -> void:
 	Difficulty.current_id = "normal"
 	ThemeLoader.active_override = ""
 
+func hspeed(p) -> float:
+	return Vector2(p.velocity.x, p.velocity.z).length()
+
+func test_movement() -> void:
+	print("[movement: speed, dash charges, slide]")
+	var m := await with_difficulty("normal")
+	var p = m.get_node("Player")
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.5)
+	check(p.speed >= 12.0, "normal run speed is fast (%.1f)" % p.speed)
+	Input.action_press("move_forward")
+	await seconds(0.3)
+	check(hspeed(p) > p.speed * 0.95, "reaches top speed within 0.3s (%.1f)" % hspeed(p))
+	var start: Vector3 = p.global_position
+	await seconds(1.0)
+	check(p.global_position.distance_to(start) > 11.0, "covers >11 units in a second (%.1f)" % p.global_position.distance_to(start))
+	Input.action_release("move_forward")
+	await seconds(0.3)
+	check(hspeed(p) < 0.5, "stops quickly when released (%.2f)" % hspeed(p))
+	# air control: jump, then steer sideways mid-air
+	Input.action_press("jump")
+	await frames(3)
+	Input.action_release("jump")
+	await frames(3)
+	check(not p.is_on_floor(), "airborne after jump")
+	Input.action_press("move_right")
+	await seconds(0.15)
+	var side: float = p.velocity.x
+	Input.action_release("move_right")
+	check(side > 3.0, "can steer in the air (vx=%.1f)" % side)
+	await seconds(1.0)
+
+	# dash charges
+	p.dash_charges = p.max_dash_charges
+	check(p.dash_charges == 3 and p.max_dash_charges == 3, "starts with 3 dash charges")
+	for i in 3:
+		check(p.try_dash(), "dash %d works" % (i + 1))
+		await seconds(0.25)
+	check(p.dash_charges == 0 and not p.try_dash(), "out of charges: no dash")
+	await seconds(p.dash_cooldown + 0.15)
+	check(p.dash_charges == 1, "one charge recharges per cooldown (%d)" % p.dash_charges)
+	check(m.get_node("HUD/DashLabel").text == "Dash: O--", "HUD shows dash charges (%s)" % m.get_node("HUD/DashLabel").text)
+
+	# slide
+	await seconds(2.5)
+	p.global_position = Vector3(0, 0.9, 0)
+	await frames(3)
+	Input.action_press("move_forward")
+	await seconds(0.3)
+	check(p.try_slide(), "slide starts while running")
+	await frames(2)
+	check(hspeed(p) > p.speed * 1.3, "slide boosts speed (%.1f vs run %.1f)" % [hspeed(p), p.speed])
+	await seconds(0.35)
+	check(p.pivot.position.y < 0.5, "camera drops during the slide (%.2f)" % p.pivot.position.y)
+	check(not p.try_slide(), "cannot slide twice at once")
+	await seconds(0.7)
+	Input.action_release("move_forward")
+	await seconds(0.6)
+	check(p.pivot.position.y > 0.65, "camera returns after the slide (%.2f)" % p.pivot.position.y)
+	# slide-jump keeps momentum
+	p.global_position = Vector3(0, 0.9, 0)
+	await frames(3)
+	Input.action_press("move_forward")
+	await seconds(0.3)
+	p.try_slide()
+	await frames(3)
+	Input.action_press("jump")
+	await frames(3)
+	Input.action_release("jump")
+	await seconds(0.15)
+	check(not p.is_on_floor() and hspeed(p) > p.speed * 1.2, "slide-jump carries momentum (%.1f)" % hspeed(p))
+	Input.action_release("move_forward")
+	m.queue_free()
+	await frames(2)
+
 func test_input_map() -> void:
 	print("[input map]")
-	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "shoot", "weapon_1", "weapon_2", "weapon_next", "weapon_prev", "restart", "toggle_view", "dash"]:
+	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "shoot", "weapon_1", "weapon_2", "weapon_next", "weapon_prev", "restart", "toggle_view", "dash", "slide", "glory_kill"]:
 		check(InputMap.has_action(a), "action " + a)
 
 func test_player_and_hud() -> void:
@@ -630,7 +720,7 @@ func test_player_animation_hooks() -> void:
 	await frames(2)
 	check(p._body_ap.current_animation == "hurt", "hurt animation")
 	await seconds(0.4)
-	p._dash_cd = 0.0
+	p.dash_charges = p.max_dash_charges
 	p.try_dash()
 	await frames(2)
 	check(p._body_ap.current_animation == "dash", "optional dash animation plays")
@@ -716,7 +806,7 @@ func test_real_model_theme() -> void:
 	Input.action_release("move_forward")
 	await seconds(0.4)
 	check(p._body_ap.current_animation == "HumanArmature|Idle", "knight idles (%s)" % p._body_ap.current_animation)
-	p._dash_cd = 0.0
+	p.dash_charges = p.max_dash_charges
 	p.try_dash()
 	await frames(3)
 	check(p._body_ap.current_animation == "HumanArmature|Roll", "dash plays the roll (%s)" % p._body_ap.current_animation)
@@ -849,7 +939,7 @@ func test_menus() -> void:
 	var m := root.get_node_or_null("Main")
 	check(m != null and not is_instance_valid(menu), "Play loads the game")
 	var p = m.get_node("Player")
-	check(p.speed == 11.0 and p.camera.fov == 100.0, "chosen difficulty + FOV reach the game")
+	check(p.speed == float(Difficulty.value("player_speed", "intense")) and p.camera.fov == 100.0, "chosen difficulty + FOV reach the game")
 	check(m.get_node("WorldEnvironment").environment.sky.sky_material is PanoramaSkyMaterial, "chosen theme reaches the game")
 	current_scene = m
 

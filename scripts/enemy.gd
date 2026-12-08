@@ -6,7 +6,7 @@ signal died
 ## Generic id the theme pack uses to pick a model (mods/<theme>/enemies/<type_id>.tscn).
 @export var type_id := "basic"
 @export var max_health := 30
-@export var speed := 4.0
+@export var speed := 5.5
 @export var damage := 10
 @export var attack_range := 1.5
 @export var attack_cooldown := 1.0
