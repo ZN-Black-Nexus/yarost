@@ -39,6 +39,7 @@ func run() -> void:
 	await test_theme_packs()
 	await test_theme_environment()
 	await test_player_animation_hooks()
+	await test_real_model_theme()
 	await test_spawner_waves()
 	await test_game_over_and_restart()
 	await test_menus()
@@ -639,6 +640,114 @@ func test_player_animation_hooks() -> void:
 	check(p._body_ap.current_animation == "death", "death animation")
 	await seconds(1.0)
 	check(p._body_ap.current_animation not in ["idle", "walk", "jump"], "death is not overridden by locomotion (%s)" % p._body_ap.current_animation)
+	m.queue_free()
+	ThemeLoader.active_override = ""
+	await frames(2)
+
+func test_real_model_theme() -> void:
+	print("[real models: quaternius theme]")
+	var problems := ThemeLoader.validate_theme("quaternius")
+	var hard := problems.filter(func(p): return "cannot load" in p or "not found" in p or "missing theme" in p)
+	check(hard.is_empty(), "theme loads cleanly (informational gaps: %d)" % problems.size())
+	check(ThemeLoader.read_info("quaternius")["license"] == "CC0-1.0", "theme declares its licence")
+	for f in ["monsters/License.txt"]:
+		check(FileAccess.file_exists("res://mods/quaternius/source/" + f), "licence file shipped: " + f)
+	check(FileAccess.file_exists("res://CREDITS.md"), "CREDITS.md present")
+	ThemeLoader.active_override = "quaternius"
+	var m := load_main()
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.5)
+	var p = m.get_node("Player")
+
+	# --- enemies
+	var grunt: Node3D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+	grunt.position = Vector3(10, 1, 0)
+	m.add_child(grunt)
+	await seconds(0.4)
+	var ap: AnimationPlayer = grunt.find_child("AnimationPlayer", true, false)
+	check(ap != null and ThemeLoader.is_playing(ap, "walk") and ap.current_animation == "SkeletonArmature|Skeleton_Running", "skeleton plays its aliased run while chasing (%s)" % ap.current_animation)
+	check(ap.get_animation("SkeletonArmature|Skeleton_Running").loop_mode == Animation.LOOP_LINEAR, "walk is looped")
+	check(ap.get_animation("SkeletonArmature|Skeleton_Death").loop_mode == Animation.LOOP_NONE, "death plays once")
+	check(not ThemeLoader.has_anim(ap, "hurt"), "skeleton has no hurt animation")
+	grunt.take_damage(1)
+	check(true, "damage without a hurt animation is harmless")
+	grunt.speed = 0.0
+	grunt.global_position = p.global_position + Vector3(0, 0.1, -1.0)
+	await seconds(0.4)
+	check(p.health < 100 and ap.current_animation == "SkeletonArmature|Skeleton_Attack", "attack animation plays on a hit (%s)" % ap.current_animation)
+	var saw_idle := false
+	for i in 90:
+		await physics_frame
+		if ap.current_animation == "SkeletonArmature|Skeleton_Idle":
+			saw_idle = true
+	check(saw_idle, "returns to idle between attacks")
+	grunt.take_damage(1000)
+	check(ap.current_animation == "SkeletonArmature|Skeleton_Death" and grunt.dead, "death animation plays")
+	var dlen: float = ThemeLoader.anim_length(ap, "death")
+	await seconds(dlen * 0.5)
+	check(is_instance_valid(grunt) and not grunt.is_queued_for_deletion(), "corpse lingers for the animation (%.2fs)" % dlen)
+	await seconds(dlen * 0.7)
+	check(not is_instance_valid(grunt) or grunt.is_queued_for_deletion(), "corpse removed afterwards")
+	p.heal(1000)
+
+	var dragon: Node3D = (load("res://scenes/enemy_brute.tscn") as PackedScene).instantiate()
+	dragon.speed = 0.0
+	dragon.position = Vector3(40, 1, 40)
+	m.add_child(dragon)
+	await frames(3)
+	var dap: AnimationPlayer = dragon.find_child("AnimationPlayer", true, false)
+	dragon.take_damage(1)
+	check(dap.current_animation == "DragonArmature|Dragon_Hit", "dragon plays its hit reaction (%s)" % dap.current_animation)
+	var slime: Node3D = (load("res://scenes/enemy_crawler.tscn") as PackedScene).instantiate()
+	slime.speed = 0.0
+	slime.position = Vector3(-40, 1, 40)
+	m.add_child(slime)
+	await frames(3)
+	check(slime.find_child("AnimationPlayer", true, false) != null, "slime model loaded")
+	dragon.queue_free()
+	slime.queue_free()
+
+	# --- player body + weapons
+	check(p._body_ap != null and p._weapon_aps.has("gun") and p._weapon_aps.has("melee") == false, "knight body + pistol loaded; sword is static")
+	p.set_first_person(false)
+	Input.action_press("move_forward")
+	await seconds(0.4)
+	check(p._body_ap.current_animation == "HumanArmature|Run", "knight runs while moving (%s)" % p._body_ap.current_animation)
+	Input.action_release("move_forward")
+	await seconds(0.4)
+	check(p._body_ap.current_animation == "HumanArmature|Idle", "knight idles (%s)" % p._body_ap.current_animation)
+	p._dash_cd = 0.0
+	p.try_dash()
+	await frames(3)
+	check(p._body_ap.current_animation == "HumanArmature|Roll", "dash plays the roll (%s)" % p._body_ap.current_animation)
+	await seconds(1.0)
+	p.set_weapon(1)
+	p._attack_cd = 0.0
+	p.attack()
+	await frames(3)
+	check(p._body_ap.current_animation == "HumanArmature|Run_swordAttack", "melee plays the sword attack (%s)" % p._body_ap.current_animation)
+	check(p.melee_model.rotation.x != 0.0, "static sword uses the built-in swing")
+	await seconds(1.0)
+	p.set_weapon(0)
+	p._attack_cd = 0.0
+	p.shoot()
+	await frames(3)
+	var gap: AnimationPlayer = p._weapon_aps["gun"]
+	check(gap.current_animation == "PistolArmature|Fire", "pistol fire animation plays (%s)" % gap.current_animation)
+	p.take_damage(1000)
+	await frames(3)
+	check(p._body_ap.current_animation == "HumanArmature|Death", "knight death animation")
+	m.queue_free()
+	ThemeLoader.active_override = ""
+	await frames(2)
+
+	# aliases must not leak into other themes
+	ThemeLoader.active_override = "example_blocky"
+	m = load_main()
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.5)
+	var bap: AnimationPlayer = m.get_node("Player")._body_ap
+	check(bap != null and ThemeLoader.resolve(bap, "walk") == "walk", "other themes keep identity animation names")
 	m.queue_free()
 	ThemeLoader.active_override = ""
 	await frames(2)

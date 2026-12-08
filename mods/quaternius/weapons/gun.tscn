@@ -1,0 +1,10 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://mods/quaternius/source/guns/Pistol.fbx" id="1"]
+
+[node name="Pistol" type="Node3D"]
+
+[node name="Model" parent="." instance=ExtResource("1")]
+position = Vector3(-0.02, 0.0, 0.0)
+rotation = Vector3(0, 1.5707963267948966, 0)
+scale = Vector3(0.03, 0.03, 0.03)

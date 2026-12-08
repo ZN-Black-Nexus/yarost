@@ -2,6 +2,8 @@ class_name GameSettings
 extends RefCounted
 ## Player preferences, saved to user://settings.cfg.
 
+const DEFAULT_THEME := "quaternius"  # first run, before any saved choice
+
 static var path := "user://settings.cfg"
 static var mouse_sensitivity := 0.003
 static var fov := 75.0
@@ -10,6 +12,9 @@ static var theme := ""  # empty = use mods/active_theme.cfg
 static func load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(path) != OK:
+		if ThemeLoader.list_themes().has(DEFAULT_THEME):
+			theme = DEFAULT_THEME
+			ThemeLoader.active_override = theme
 		return
 	mouse_sensitivity = float(cfg.get_value("controls", "mouse_sensitivity", mouse_sensitivity))
 	fov = float(cfg.get_value("video", "fov", fov))

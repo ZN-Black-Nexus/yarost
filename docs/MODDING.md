@@ -95,6 +95,31 @@ Enemy type ids are generic: `basic`, `heavy`, `crawler`. A model is a `.tscn` wh
 
 Missing animations are skipped silently, so a static model works too.
 
+## Using real model packs (FBX / glTF) and animation aliases
+
+Godot imports `.fbx` and `.glb/.gltf` directly. Put the source files anywhere inside your theme
+folder (e.g. `mods/my_theme/source/`), then make a small **wrapper scene** per slot, e.g.
+`enemies/basic.tscn`: a `Node3D` root with your model instanced as a child. Use the wrapper's child
+to fix scale, rotation (models usually face +Z, the game wants -Z, so rotate 180 degrees on Y) and
+height. `mods/quaternius/` is a complete worked example built this way.
+
+Real packs name animations their own way (`SkeletonArmature|Skeleton_Running`). Instead of editing
+the model, map our names to theirs in `theme.cfg`, one section per slot:
+
+```ini
+[animations.enemies/basic]
+idle="SkeletonArmature|Skeleton_Idle"
+walk="SkeletonArmature|Skeleton_Running"
+attack="SkeletonArmature|Skeleton_Attack"
+death="SkeletonArmature|Skeleton_Death"
+```
+
+The section name is `animations.` plus the slot path (`enemies/<type_id>`, `player/body`,
+`weapons/gun`, `weapons/melee`). Names you do not map (and the model lacks) are skipped. The game
+sets loop modes itself: `idle` and `walk` loop, everything else plays once.
+`ThemeLoader.validate_theme("my_theme")` reports animations that are still missing; for packs that
+simply lack some (no hurt animation, say) that is expected and harmless.
+
 ## Player and weapon models
 
 Same rules as enemy models (origin at the feet / hand, facing -Z, optional `AnimationPlayer`).
