@@ -7,6 +7,7 @@ signal menu_requested
 @onready var weapon_label: Label = $WeaponLabel
 @onready var wave_label: Label = $WaveLabel
 @onready var dash_label: Label = $DashLabel
+@onready var glory_prompt: Label = $GloryPrompt
 @onready var game_over: Control = $GameOver
 @onready var game_over_text: Label = $GameOver/VBox/Summary
 @onready var restart_button: Button = $GameOver/VBox/RestartButton
@@ -14,6 +15,7 @@ signal menu_requested
 
 func _ready() -> void:
 	game_over.visible = false
+	glory_prompt.visible = false
 	restart_button.pressed.connect(func(): restart_requested.emit())
 	menu_button.pressed.connect(func(): menu_requested.emit())
 
@@ -34,3 +36,6 @@ func show_game_over(wave: int) -> void:
 
 func set_dash(charges: int, max_charges: int) -> void:
 	dash_label.text = "Dash: " + "O".repeat(charges) + "-".repeat(maxi(0, max_charges - charges))
+
+func set_glory_prompt(on: bool) -> void:
+	glory_prompt.visible = on

@@ -37,6 +37,7 @@ func run() -> void:
 		"test_shooting": test_shooting,
 		"test_weapons_and_melee": test_weapons_and_melee,
 		"test_movement": test_movement,
+	"test_glory_kills": test_glory_kills,
 	"test_view_toggle": test_view_toggle,
 		"test_enemy_attack_and_player_death": test_enemy_attack_and_player_death,
 		"test_enemy_variants": test_enemy_variants,
@@ -238,7 +239,8 @@ func test_movement() -> void:
 	Input.action_press("move_forward")
 	await seconds(0.3)
 	check(p.try_slide(), "slide starts while running")
-	await frames(2)
+	await physics_frame
+	await physics_frame
 	check(hspeed(p) > p.speed * 1.3, "slide boosts speed (%.1f vs run %.1f)" % [hspeed(p), p.speed])
 	await seconds(0.35)
 	check(p.pivot.position.y < 0.5, "camera drops during the slide (%.2f)" % p.pivot.position.y)
@@ -261,6 +263,120 @@ func test_movement() -> void:
 	check(not p.is_on_floor() and hspeed(p) > p.speed * 1.2, "slide-jump carries momentum (%.1f)" % hspeed(p))
 	Input.action_release("move_forward")
 	m.queue_free()
+	await frames(2)
+
+func test_glory_kills() -> void:
+	print("[stagger + glory kills]")
+	var m := await with_difficulty("normal")
+	var p = m.get_node("Player")
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.4)
+
+	# --- stagger rules
+	var a := make_enemy(m, Vector3(0, 1, -30))
+	var b := make_enemy(m, Vector3(5, 1, -30))
+	await frames(2)
+	a.take_damage(10)
+	check(not a.staggered and not a.is_in_group("staggered"), "healthy-ish enemy (20/30) is not staggered")
+	b.take_damage(22)
+	check(b.staggered and b.is_in_group("staggered") and b.get_node_or_null("StaggerMarker") != null, "enemy at 8/30 hp staggers and shows a marker")
+	b.take_damage(0)
+	check(b.staggered, "stagger persists")
+	a.queue_free()
+	b.queue_free()
+	await frames(2)
+
+	# --- staggered enemies do not attack and are slow
+	var adj := make_enemy(m, Vector3(0, 1, -1.0))
+	adj.speed = 5.5
+	await frames(2)
+	adj.take_damage(22)
+	p.heal(1000)
+	await seconds(2.5)
+	check(p.health == p.max_health, "a staggered enemy does not attack (hp=%d)" % p.health)
+	adj.queue_free()
+	await frames(2)
+	var slow := make_enemy(m, Vector3(8, 1, 0))
+	slow.speed = 10.0
+	await frames(2)
+	slow.take_damage(22)
+	var x0: float = slow.global_position.x
+	await seconds(0.5)
+	var moved: float = x0 - slow.global_position.x
+	check(moved < 1.5, "staggered enemies are slowed (moved %.2f in 0.5s at base speed 10)" % moved)
+	slow.queue_free()
+
+	# --- stagger wears off, only once
+	var tmp := make_enemy(m, Vector3(0, 1, -30))
+	tmp.stagger_time = 0.4
+	await frames(2)
+	tmp.take_damage(22)
+	await seconds(0.7)
+	check(not tmp.staggered and not tmp.is_in_group("staggered") and tmp.get_node_or_null("StaggerMarker") == null, "stagger wears off and cleans up")
+	tmp.take_damage(1)
+	check(not tmp.staggered, "an enemy staggers only once")
+	tmp.queue_free()
+	await frames(2)
+
+	# --- targeting
+	var front := make_enemy(m, Vector3(0, 1, -4.0))
+	var behind := make_enemy(m, Vector3(0, 1, 4.0))
+	var far := make_enemy(m, Vector3(0, 1, -9.0))
+	var healthy := make_enemy(m, Vector3(2, 1, -3.0))
+	await frames(2)
+	for e in [front, behind, far]:
+		e.take_damage(22)
+	await frames(3)
+	check(p.find_glory_target() == front, "targets the staggered enemy in front, not behind/out of range/healthy")
+	check(m.get_node("HUD/GloryPrompt").visible, "HUD shows the glory prompt")
+	behind.queue_free()
+	far.queue_free()
+	healthy.queue_free()
+
+	# --- the execution
+	p.take_damage(50)
+	var hp0: int = p.health
+	var spot: Vector3 = front.global_position
+	press("glory_kill")
+	await frames(2)
+	check(p._glory_left > 0.0, "F starts a glory kill")
+	check(not p.try_glory_kill(), "cannot start another mid-execution")
+	p.take_damage(30)
+	check(p.health == hp0, "invulnerable during the execution")
+	await seconds(0.3)
+	check(not is_instance_valid(front) or front.dead, "the staggered enemy is executed")
+	check(p.global_position.distance_to(spot) < 2.4, "player lunged to the victim (%.2f away)" % p.global_position.distance_to(spot))
+	check(p.health == hp0 + p.glory_heal, "glory kill heals %d (hp %d -> %d)" % [p.glory_heal, hp0, p.health])
+	check(m.get_node_or_null("GloryBurst") != null, "gore burst spawned")
+	await seconds(0.6)
+	check(Engine.time_scale == 1.0, "hit-stop restored normal time")
+	check(not m.get_node("HUD/GloryPrompt").visible, "prompt hidden afterwards")
+	p.take_damage(10)
+	check(p.health == hp0 + p.glory_heal - 10, "vulnerable again after the execution")
+
+	# non-staggered cannot be glory-killed
+	var solid := make_enemy(m, Vector3(0, 1, -3.0))
+	await frames(2)
+	check(not solid.glory_kill() and not p.try_glory_kill(), "healthy enemies cannot be glory-killed")
+	solid.queue_free()
+	m.queue_free()
+	await frames(2)
+
+	# --- intense: kill-heal stacks with glory heal
+	m = await with_difficulty("intense")
+	p = m.get_node("Player")
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.3)
+	var g := make_enemy(m, Vector3(0, 1, -4.0))
+	await frames(2)
+	g.take_damage(22)
+	p.take_damage(60)
+	var before: int = p.health
+	p.try_glory_kill()
+	await seconds(0.4)
+	check(p.health == before + 4 + 30, "intense: glory heals kill-heal + glory-heal (%d -> %d)" % [before, p.health])
+	m.queue_free()
+	Difficulty.current_id = "normal"
 	await frames(2)
 
 func test_input_map() -> void:

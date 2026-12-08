@@ -25,6 +25,14 @@ func run():
 	if OS.get_environment("SHOT_WEAPON") == "2":
 		m.get_node("Player").set_weapon(1)
 	m.get_node("EnemySpawner").queue_free()
+	if OS.get_environment("SHOT_GLORY") == "1":
+		var scene_name := "enemy" if OS.get_environment("SHOT_GLORY_TYPE") == "" else OS.get_environment("SHOT_GLORY_TYPE")
+		var v: Node3D = (load("res://scenes/%s.tscn" % scene_name) as PackedScene).instantiate()
+		v.position = Vector3(0.6, 1, -4)
+		v.speed = 0.0
+		m.add_child(v)
+		await process_frame
+		v.take_damage(22 if scene_name == "enemy" else 50)
 	if OS.get_environment("SHOT_ENEMIES") == "1":
 		var x := -3.0
 		for n in ["enemy", "enemy_brute", "enemy_crawler"]:

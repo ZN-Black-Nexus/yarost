@@ -12,9 +12,12 @@ signal died
 @export var attack_cooldown := 1.0
 ## 1.0 = full knockback, 0.0 = immovable.
 @export var knockback_resist := 1.0
+## Seconds an enemy stays staggered (dazed, glory-killable) once its health gets low.
+@export var stagger_time := 5.0
 
 const GRAVITY := 20.0
 const KNOCKBACK_DECAY := 40.0
+const STAGGER_SPEED_MULT := 0.2
 
 var health := 0
 var dead := false
@@ -23,6 +26,12 @@ var _player: Node3D
 var _knock := Vector3.ZERO
 var last_source := ""
 var _anim_lock := 0.0
+var staggered := false
+var glory_killed := false
+var _stagger_used := false
+var _stagger_left := 0.0
+var _stagger_threshold := 0.3
+var _marker: Node3D
 
 func _ready() -> void:
 	add_to_group("enemies")
@@ -31,6 +40,7 @@ func _ready() -> void:
 	speed *= float(Difficulty.value("enemy_speed_mult"))
 	damage = roundi(damage * float(Difficulty.value("enemy_damage_mult")))
 	attack_cooldown *= float(Difficulty.value("enemy_attack_cooldown_mult"))
+	_stagger_threshold = float(Difficulty.value("stagger_threshold"))
 	health = max_health
 	_apply_theme_model()
 
@@ -78,20 +88,94 @@ func take_damage(amount: int, source: String = "", knockback: Vector3 = Vector3.
 	health -= amount
 	if health <= 0:
 		die()
+	elif not _stagger_used and health <= max_health * _stagger_threshold:
+		_enter_stagger()
 	else:
 		_oneshot("hurt")
+
+## Low-health daze: the enemy stops attacking, slows down and glows, and can be glory-killed.
+func _enter_stagger() -> void:
+	staggered = true
+	_stagger_used = true
+	_stagger_left = stagger_time
+	add_to_group("staggered")
+	_marker = MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.18
+	mesh.height = 0.36
+	_marker.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.55, 0.1)
+	_marker.material_override = mat
+	_marker.name = "StaggerMarker"
+	var shape := ($CollisionShape3D as CollisionShape3D).shape
+	var half_height: float = 0.9
+	if shape is CapsuleShape3D:
+		half_height = shape.height / 2.0
+	_marker.position = Vector3(0, half_height + 0.35, 0)
+	add_child(_marker)
+	_oneshot("hurt")
+
+func _exit_stagger() -> void:
+	staggered = false
+	remove_from_group("staggered")
+	if _marker:
+		_marker.queue_free()
+		_marker = null
+
+## Executes a staggered enemy. Returns false if it is not staggered.
+func glory_kill() -> bool:
+	if dead or not staggered:
+		return false
+	last_source = "glory"
+	glory_killed = true
+	_spawn_burst()
+	health = 0
+	die()
+	return true
+
+func _spawn_burst() -> void:
+	var parent := get_parent()
+	if parent == null:
+		return
+	var burst := CPUParticles3D.new()
+	burst.name = "GloryBurst"
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.07
+	mesh.height = 0.14
+	burst.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.45, 0.1)
+	burst.material_override = mat
+	burst.amount = 48
+	burst.lifetime = 0.7
+	burst.one_shot = true
+	burst.explosiveness = 1.0
+	burst.direction = Vector3.UP
+	burst.spread = 180.0
+	burst.initial_velocity_min = 4.0
+	burst.initial_velocity_max = 9.0
+	burst.gravity = Vector3(0, -14, 0)
+	parent.add_child(burst)
+	burst.global_position = global_position
+	burst.emitting = true
+	get_tree().create_timer(1.5).timeout.connect(burst.queue_free)
 
 func die() -> void:
 	if dead:
 		return
 	dead = true
+	_exit_stagger()
 	died.emit()
 	get_tree().call_group("player", "on_enemy_killed", last_source)
 	($CollisionShape3D as CollisionShape3D).set_deferred("disabled", true)
 	var ap := _anim_player()
-	if ThemeLoader.has_anim(ap, "death"):
-		ThemeLoader.play(ap, "death")
-		await get_tree().create_timer(ThemeLoader.anim_length(ap, "death")).timeout
+	var death_anim := "glory" if glory_killed and ThemeLoader.has_anim(ap, "glory") else "death"
+	if ThemeLoader.has_anim(ap, death_anim):
+		ThemeLoader.play(ap, death_anim)
+		await get_tree().create_timer(ThemeLoader.anim_length(ap, death_anim)).timeout
 	if is_inside_tree():
 		queue_free()
 
@@ -106,6 +190,11 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0
 	_cooldown = maxf(0.0, _cooldown - delta)
 	_anim_lock = maxf(0.0, _anim_lock - delta)
+	if staggered:
+		_stagger_left -= delta
+		if _stagger_left <= 0.0:
+			_exit_stagger()
+	var spd := speed * (STAGGER_SPEED_MULT if staggered else 1.0)
 	if _player == null:
 		velocity.x = 0.0
 		velocity.z = 0.0
@@ -118,14 +207,14 @@ func _physics_process(delta: float) -> void:
 		rotation.y = atan2(-to_player.x, -to_player.z)  # face the player (-Z is forward)
 	if to_player.length() > attack_range:
 		var dir := to_player.normalized()
-		velocity.x = dir.x * speed
-		velocity.z = dir.z * speed
-		_loco("walk")
+		velocity.x = dir.x * spd
+		velocity.z = dir.z * spd
+		_loco("stagger" if staggered and ThemeLoader.has_anim(_anim_player(), "stagger") else ("idle" if staggered else "walk"))
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		_loco("idle")
-		if _cooldown <= 0.0 and _player.has_method("take_damage"):
+		if _cooldown <= 0.0 and not staggered and _player.has_method("take_damage"):
 			_player.take_damage(damage)
 			_cooldown = attack_cooldown
 			_oneshot("attack")

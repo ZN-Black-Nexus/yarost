@@ -93,6 +93,13 @@ Enemy type ids are generic: `basic`, `heavy`, `crawler`. A model is a `.tscn` wh
 | `hurt`   | took non-lethal damage                          |
 | `death`  | died; the enemy stays until it finishes, then is removed |
 
+Optional extra enemy animations (also skipped silently when missing):
+
+| name      | when it plays                                                     |
+|-----------|-------------------------------------------------------------------|
+| `stagger` | looping daze while the enemy is staggered (glory-killable)         |
+| `glory`   | played instead of `death` when the enemy is executed by a glory kill |
+
 Missing animations are skipped silently, so a static model works too.
 
 ## Using real model packs (FBX / glTF) and animation aliases

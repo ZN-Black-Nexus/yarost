@@ -13,6 +13,13 @@ const AIR_ACCEL_MULT := 4.0
 const AIR_DRAG := 6.0            # slow bleed-off when carrying more speed than running (slide-jumps)
 const SLIDE_TIME := 0.8
 const SLIDE_BOOST := 1.6
+const GLORY_RANGE := 5.5
+const GLORY_ARC_DEG := 75.0
+const GLORY_INVULN := 0.7
+const GLORY_LUNGE_TIME := 0.12
+const GLORY_STOP_DIST := 1.5
+const HITSTOP_SCALE := 0.15
+const HITSTOP_TIME := 0.12
 const STAND_HEIGHT := 0.7
 const SLIDE_HEIGHT := 0.15
 const MELEE_KNOCKBACK := 5.0
@@ -47,6 +54,9 @@ var _dash_left := 0.0
 var _slide_left := 0.0
 var _slide_dir := Vector3.ZERO
 var _slide_speed := 0.0
+var glory_heal := 25
+var _glory_left := 0.0
+var _glory_prompt := false
 var _dash_dir := Vector3.ZERO
 var dead := false
 var mouse_captured := false
@@ -72,6 +82,7 @@ func _ready() -> void:
 	melee_heal_bonus = int(Difficulty.value("melee_heal_bonus"))
 	dash_cooldown = float(Difficulty.value("dash_cooldown"))
 	max_dash_charges = int(Difficulty.value("dash_charges"))
+	glory_heal = int(Difficulty.value("glory_heal"))
 	dash_charges = max_dash_charges
 	attack_speed = float(Difficulty.value("attack_speed_mult"))
 	camera.fov = GameSettings.fov
@@ -155,6 +166,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			attack()
 	elif event.is_action_pressed("slide"):
 		try_slide()
+	elif event.is_action_pressed("glory_kill"):
+		try_glory_kill()
 	elif event.is_action_pressed("toggle_view"):
 		set_first_person(not first_person)
 	elif event.is_action_pressed("weapon_1"):
@@ -257,6 +270,8 @@ func shoot() -> void:
 
 func _physics_process(delta: float) -> void:
 	_attack_cd = maxf(0.0, _attack_cd - delta)
+	_glory_left = maxf(0.0, _glory_left - delta)
+	_update_glory_prompt()
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 	elif Input.is_action_just_pressed("jump"):
@@ -267,7 +282,10 @@ func _physics_process(delta: float) -> void:
 		try_dash()
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
-	if _dash_left > 0.0:
+	if _glory_left > 0.0:  # mid-execution: the lunge tween moves us
+		velocity.x = 0.0
+		velocity.z = 0.0
+	elif _dash_left > 0.0:
 		_dash_left -= delta
 		velocity.x = _dash_dir.x * DASH_SPEED
 		velocity.z = _dash_dir.z * DASH_SPEED
@@ -344,6 +362,68 @@ func try_slide() -> bool:
 	_slide_left = SLIDE_TIME
 	return true
 
+## The nearest staggered enemy in reach and roughly in front of us, or null.
+func find_glory_target() -> Node3D:
+	var origin := pivot.global_position
+	var forward := -camera.global_transform.basis.z
+	var min_dot := cos(deg_to_rad(GLORY_ARC_DEG))
+	var best: Node3D = null
+	var best_dist := INF
+	for e in get_tree().get_nodes_in_group("staggered"):
+		if not (e is Node3D) or e.get("dead") == true:
+			continue
+		var to_e: Vector3 = e.global_position - origin
+		var dist := to_e.length()
+		if dist > GLORY_RANGE or to_e.normalized().dot(forward) < min_dot:
+			continue
+		if dist < best_dist:
+			best = e
+			best_dist = dist
+	return best
+
+## DOOM-style execution: lunge to the nearest staggered enemy, kill it, heal, brief hit-stop.
+## Invulnerable for the duration. Returns false if there is nothing to execute.
+func try_glory_kill() -> bool:
+	if dead or _glory_left > 0.0:
+		return false
+	var target := find_glory_target()
+	if target == null:
+		return false
+	_glory_left = GLORY_INVULN
+	_slide_left = 0.0
+	_dash_left = 0.0
+	var flat := target.global_position - global_position
+	flat.y = 0.0
+	if flat.length() > 0.01:
+		rotation.y = atan2(-flat.x, -flat.z)  # face the victim
+	pivot.rotation.x = 0.0
+	var stop := target.global_position - flat.normalized() * GLORY_STOP_DIST
+	stop.y = global_position.y
+	_body_oneshot("melee")
+	if not _weapon_anim("melee", "attack"):
+		_swing_animation()
+	var tween := create_tween()
+	tween.tween_property(self, "global_position", stop, GLORY_LUNGE_TIME)
+	tween.tween_callback(func():
+		if is_instance_valid(target) and target.glory_kill():
+			_hitstop())
+	return true
+
+## A few frames of slow motion for impact. The timer ignores time scale, so it always restores.
+func _hitstop() -> void:
+	Engine.time_scale = HITSTOP_SCALE
+	get_tree().create_timer(HITSTOP_TIME, true, false, true).timeout.connect(
+		func(): Engine.time_scale = 1.0)
+
+func _update_glory_prompt() -> void:
+	var available := not dead and _glory_left <= 0.0 and find_glory_target() != null
+	if available == _glory_prompt:
+		return
+	_glory_prompt = available
+	var hud := get_node_or_null("/root/Main/HUD")
+	if hud and hud.has_method("set_glory_prompt"):
+		hud.set_glory_prompt(available)
+
 func heal(amount: int) -> void:
 	if dead or amount <= 0:
 		return
@@ -352,10 +432,15 @@ func heal(amount: int) -> void:
 
 ## Called (via group) by an enemy that just died; source is how it was killed.
 func on_enemy_killed(source: String) -> void:
-	heal(heal_on_kill + (melee_heal_bonus if source == "melee" else 0))
+	var amount := heal_on_kill
+	if source == "melee":
+		amount += melee_heal_bonus
+	elif source == "glory":
+		amount += glory_heal
+	heal(amount)
 
 func take_damage(amount: int) -> void:
-	if dead:
+	if dead or _glory_left > 0.0:
 		return
 	health = maxi(0, health - amount)
 	_update_hud()

@@ -218,7 +218,7 @@ static func _validate_models(models_dir: String, required: Array[String], proble
 ##   walk="SkeletonArmature|Skeleton_Running"
 ## The map is stored on the model's AnimationPlayer; always play through the helpers below.
 
-const LOOPING: Array[String] = ["idle", "walk"]
+const LOOPING: Array[String] = ["idle", "walk", "stagger"]
 
 static func read_aliases(slot: String) -> Dictionary:
 	var cfg := ConfigFile.new()
@@ -238,7 +238,7 @@ static func prepare_model(slot: String, inst: Node, theme_name: String = "") -> 
 		return
 	var aliases := read_aliases(slot) if theme_name == "" else _read_aliases_for(theme_name, slot)
 	ap.set_meta("aliases", aliases)
-	for ours in ["idle", "walk", "attack", "hurt", "death", "jump", "shoot", "melee", "dash", "equip"]:
+	for ours in ["idle", "walk", "attack", "hurt", "death", "jump", "shoot", "melee", "dash", "equip", "stagger", "glory"]:
 		var real := resolve(ap, ours)
 		if real != "":
 			ap.get_animation(real).loop_mode = Animation.LOOP_LINEAR if ours in LOOPING else Animation.LOOP_NONE
