@@ -93,20 +93,17 @@ func _apply_theme_models() -> void:
 		if ap:
 			_weapon_aps[id] = ap
 			ap.animation_finished.connect(func(n: StringName):
-				if n != &"idle":
+				if str(n) != ThemeLoader.resolve(ap, "idle"):
 					_play_if(ap, "idle"))
 			_play_if(ap, "idle")
 
 static func _play_if(ap: AnimationPlayer, anim: String) -> bool:
-	if ap != null and ap.has_animation(anim):
-		ap.play(anim)
-		return true
-	return false
+	return ThemeLoader.play(ap, anim)
 
 ## Plays a one-shot on the body and keeps locomotion animations from overriding it.
 func _body_oneshot(anim: String) -> void:
 	if _play_if(_body_ap, anim):
-		_body_lock = _body_ap.get_animation(anim).length
+		_body_lock = ThemeLoader.anim_length(_body_ap, anim)
 
 func _weapon_anim(id: String, anim: String) -> bool:
 	return _play_if(_weapon_aps.get(id), anim)
@@ -120,7 +117,7 @@ func _update_body_locomotion(delta: float) -> void:
 		state = "jump"
 	elif Vector2(velocity.x, velocity.z).length() > 0.5:
 		state = "walk"
-	if _body_ap.current_animation != state:
+	if not ThemeLoader.is_playing(_body_ap, state):
 		_play_if(_body_ap, state)
 
 func set_mouse_captured(captured: bool) -> void:

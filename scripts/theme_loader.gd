@@ -63,9 +63,11 @@ static func model(slot: String) -> Node3D:
 		return null
 	var scene := load(path) as PackedScene
 	if scene == null:
-		push_warning("Theme enemy model failed to load: " + path)
+		push_warning("Theme model failed to load: " + path)
 		return null
-	return scene.instantiate() as Node3D
+	var inst := scene.instantiate() as Node3D
+	prepare_model(slot, inst)
+	return inst
 
 ## Loads an image-based texture from the theme folder; works for imported and raw files.
 static func load_texture(file_name: String) -> Texture2D:
@@ -183,12 +185,12 @@ static func validate_theme(theme_name: String) -> Array[String]:
 		var ls := load(lp) as PackedScene if ResourceLoader.exists(lp) else null
 		if ls == null:
 			problems.append("level scene cannot be loaded")
-	_validate_models(dir + "/enemies", REQUIRED_ANIMATIONS, problems)
-	_validate_models(dir + "/player", PLAYER_ANIMATIONS, problems)
-	_validate_models(dir + "/weapons", WEAPON_ANIMATIONS, problems)
+	_validate_models(dir + "/enemies", REQUIRED_ANIMATIONS, problems, theme_name)
+	_validate_models(dir + "/player", PLAYER_ANIMATIONS, problems, theme_name)
+	_validate_models(dir + "/weapons", WEAPON_ANIMATIONS, problems, theme_name)
 	return problems
 
-static func _validate_models(models_dir: String, required: Array[String], problems: Array[String]) -> void:
+static func _validate_models(models_dir: String, required: Array[String], problems: Array[String], theme_name: String = "") -> void:
 	if not DirAccess.dir_exists_absolute(models_dir):
 		return
 	var folder := models_dir.get_file()
@@ -200,11 +202,81 @@ static func _validate_models(models_dir: String, required: Array[String], proble
 			problems.append("%s/%s: cannot load" % [folder, f])
 			continue
 		var inst := scene.instantiate()
+		prepare_model("%s/%s" % [folder, f.get_basename()], inst, theme_name)
 		var ap := inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		if ap == null:
 			problems.append("%s/%s: no AnimationPlayer (animations will be skipped)" % [folder, f])
 		else:
 			for a in required:
-				if not ap.has_animation(a):
+				if not has_anim(ap, a):
 					problems.append("%s/%s: missing animation '%s'" % [folder, f, a])
 		inst.free()
+
+## --- Animation aliases -------------------------------------------------------------------
+## Real-world models rarely use our animation names. theme.cfg can map ours to theirs:
+##   [animations.enemies/basic]
+##   walk="SkeletonArmature|Skeleton_Running"
+## The map is stored on the model's AnimationPlayer; always play through the helpers below.
+
+const LOOPING: Array[String] = ["idle", "walk"]
+
+static func read_aliases(slot: String) -> Dictionary:
+	var cfg := ConfigFile.new()
+	cfg.load(theme_dir() + "/theme.cfg")
+	var out := {}
+	var section := "animations." + slot
+	if cfg.has_section(section):
+		for k in cfg.get_section_keys(section):
+			out[k] = str(cfg.get_value(section, k))
+	return out
+
+## Attaches the alias map to the model's AnimationPlayer and sets loop modes
+## (idle/walk loop, everything else plays once) so packs need no editing.
+static func prepare_model(slot: String, inst: Node, theme_name: String = "") -> void:
+	var ap := inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if ap == null:
+		return
+	var aliases := read_aliases(slot) if theme_name == "" else _read_aliases_for(theme_name, slot)
+	ap.set_meta("aliases", aliases)
+	for ours in ["idle", "walk", "attack", "hurt", "death", "jump", "shoot", "melee", "dash", "equip"]:
+		var real := resolve(ap, ours)
+		if real != "":
+			ap.get_animation(real).loop_mode = Animation.LOOP_LINEAR if ours in LOOPING else Animation.LOOP_NONE
+
+static func _read_aliases_for(theme_name: String, slot: String) -> Dictionary:
+	var cfg := ConfigFile.new()
+	cfg.load(theme_dir(theme_name) + "/theme.cfg")
+	var out := {}
+	var section := "animations." + slot
+	if cfg.has_section(section):
+		for k in cfg.get_section_keys(section):
+			out[k] = str(cfg.get_value(section, k))
+	return out
+
+## The model's real animation name for one of ours, or "" if it has none.
+static func resolve(ap: AnimationPlayer, anim: String) -> String:
+	if ap == null:
+		return ""
+	var aliases: Dictionary = ap.get_meta("aliases", {})
+	var real: String = aliases.get(anim, anim)
+	return real if ap.has_animation(real) else ""
+
+static func has_anim(ap: AnimationPlayer, anim: String) -> bool:
+	return resolve(ap, anim) != ""
+
+## Plays (restarting finished/other animations, not one that is already running).
+static func play(ap: AnimationPlayer, anim: String) -> bool:
+	var real := resolve(ap, anim)
+	if real == "":
+		return false
+	if ap.current_animation != real or not ap.is_playing():
+		ap.play(real)
+	return true
+
+static func anim_length(ap: AnimationPlayer, anim: String) -> float:
+	var real := resolve(ap, anim)
+	return ap.get_animation(real).length if real != "" else 0.0
+
+static func is_playing(ap: AnimationPlayer, anim: String) -> bool:
+	var real := resolve(ap, anim)
+	return real != "" and ap.current_animation == real

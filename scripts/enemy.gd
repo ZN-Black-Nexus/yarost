@@ -22,6 +22,7 @@ var _cooldown := 0.0
 var _player: Node3D
 var _knock := Vector3.ZERO
 var last_source := ""
+var _anim_lock := 0.0
 
 func _ready() -> void:
 	add_to_group("enemies")
@@ -55,9 +56,18 @@ func _anim_player() -> AnimationPlayer:
 
 ## Plays by name if the model has an AnimationPlayer with that animation; otherwise no-op.
 func play_anim(anim_name: String) -> void:
+	ThemeLoader.play(_anim_player(), anim_name)
+
+## One-shot (attack, hurt): locomotion animations will not interrupt it while it plays.
+func _oneshot(anim_name: String) -> void:
 	var ap := _anim_player()
-	if ap and ap.has_animation(anim_name):
-		ap.play(anim_name)
+	if ThemeLoader.play(ap, anim_name):
+		_anim_lock = ThemeLoader.anim_length(ap, anim_name)
+
+## Locomotion animation, unless a one-shot is still playing.
+func _loco(anim_name: String) -> void:
+	if _anim_lock <= 0.0:
+		play_anim(anim_name)
 
 ## source: "gun", "melee", ... (lets the player reward kills); knockback: impulse velocity.
 func take_damage(amount: int, source: String = "", knockback: Vector3 = Vector3.ZERO) -> void:
@@ -69,7 +79,7 @@ func take_damage(amount: int, source: String = "", knockback: Vector3 = Vector3.
 	if health <= 0:
 		die()
 	else:
-		play_anim("hurt")
+		_oneshot("hurt")
 
 func die() -> void:
 	if dead:
@@ -79,9 +89,9 @@ func die() -> void:
 	get_tree().call_group("player", "on_enemy_killed", last_source)
 	($CollisionShape3D as CollisionShape3D).set_deferred("disabled", true)
 	var ap := _anim_player()
-	if ap and ap.has_animation("death"):
-		ap.play("death")
-		await get_tree().create_timer(ap.get_animation("death").length).timeout
+	if ThemeLoader.has_anim(ap, "death"):
+		ThemeLoader.play(ap, "death")
+		await get_tree().create_timer(ThemeLoader.anim_length(ap, "death")).timeout
 	if is_inside_tree():
 		queue_free()
 
@@ -95,10 +105,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = 0.0
 	_cooldown = maxf(0.0, _cooldown - delta)
+	_anim_lock = maxf(0.0, _anim_lock - delta)
 	if _player == null:
 		velocity.x = 0.0
 		velocity.z = 0.0
-		play_anim("idle")
+		_loco("idle")
 		move_and_slide()
 		return
 	var to_player := _player.global_position - global_position
@@ -109,14 +120,15 @@ func _physics_process(delta: float) -> void:
 		var dir := to_player.normalized()
 		velocity.x = dir.x * speed
 		velocity.z = dir.z * speed
-		play_anim("walk")
+		_loco("walk")
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0
+		_loco("idle")
 		if _cooldown <= 0.0 and _player.has_method("take_damage"):
 			_player.take_damage(damage)
 			_cooldown = attack_cooldown
-			play_anim("attack")
+			_oneshot("attack")
 	velocity.x += _knock.x
 	velocity.z += _knock.z
 	_knock = _knock.move_toward(Vector3.ZERO, KNOCKBACK_DECAY * delta)
