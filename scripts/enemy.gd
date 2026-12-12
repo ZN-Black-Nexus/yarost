@@ -86,12 +86,25 @@ func take_damage(amount: int, source: String = "", knockback: Vector3 = Vector3.
 	last_source = source
 	_knock += knockback * knockback_resist
 	health -= amount
+	_hit_feedback(knockback)
 	if health <= 0:
 		die()
 	elif not _stagger_used and health <= max_health * _stagger_threshold:
 		_enter_stagger()
 	else:
 		_oneshot("hurt")
+
+## White flash, scale pop and a spray of blood-red sparks on every hit.
+func _hit_feedback(knockback: Vector3) -> void:
+	Juice.flash(self)
+	Juice.punch_scale(_visual(), 1.14)
+	var pos := global_position + Vector3(0, 0.8, 0)
+	Juice.burst(self, pos, Color(0.85, 0.08, 0.05), 12, 5.0, 0.03, 0.4, "HitBurst")
+
+## The node that holds the look: the theme model, or the placeholder mesh.
+func _visual() -> Node3D:
+	var model := get_node_or_null("Model") as Node3D
+	return model if model != null else get_node_or_null("MeshInstance3D") as Node3D
 
 ## Low-health daze: the enemy stops attacking, slows down and glows, and can be glory-killed.
 func _enter_stagger() -> void:
@@ -136,32 +149,40 @@ func glory_kill() -> bool:
 	return true
 
 func _spawn_burst() -> void:
-	var parent := get_parent()
-	if parent == null:
+	Juice.burst(self, global_position + Vector3(0, 0.8, 0), Color(1.0, 0.45, 0.1), 48, 9.0, 0.05, 0.7, "GloryBurst")
+
+## Detaches the visuals into a corpse that is flung away from the player and spins, then vanishes,
+## while the enemy itself is removed immediately (game logic never waits for the show).
+func _launch_corpse() -> void:
+	var fx := Juice.effects_parent(self)
+	var corpse := Node3D.new()
+	corpse.name = "Corpse"
+	fx.add_child(corpse)
+	corpse.global_transform = global_transform
+	var moved := 0
+	for c in get_children():
+		if c is CollisionShape3D or c.is_queued_for_deletion():
+			continue
+		c.reparent(corpse, true)
+		moved += 1
+	if moved == 0:
+		corpse.queue_free()
 		return
-	var burst := CPUParticles3D.new()
-	burst.name = "GloryBurst"
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.07
-	mesh.height = 0.14
-	burst.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.45, 0.1)
-	burst.material_override = mat
-	burst.amount = 48
-	burst.lifetime = 0.7
-	burst.one_shot = true
-	burst.explosiveness = 1.0
-	burst.direction = Vector3.UP
-	burst.spread = 180.0
-	burst.initial_velocity_min = 4.0
-	burst.initial_velocity_max = 9.0
-	burst.gravity = Vector3(0, -14, 0)
-	parent.add_child(burst)
-	burst.global_position = global_position
-	burst.emitting = true
-	get_tree().create_timer(1.5).timeout.connect(burst.queue_free)
+	var away := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1))
+	if _player != null and is_instance_valid(_player):
+		away = global_position - _player.global_position
+		away.y = 0.0
+	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
+	var power := 11.0 if glory_killed else 7.0
+	var vel := away * power + Vector3(0, power * 0.7, 0)
+	var spin := Vector3(randf_range(-9, 9), randf_range(-6, 6), randf_range(-9, 9))
+	var start := corpse.global_position
+	var life := 0.75
+	var tween := corpse.create_tween()
+	tween.tween_method(func(t: float):
+		corpse.global_position = start + vel * t + Vector3(0, -14.0 * t * t, 0)
+		corpse.rotation += spin * 0.016, 0.0, life, life)  # no reference to self: we are freed next frame
+	tween.tween_callback(corpse.queue_free)
 
 func die() -> void:
 	if dead:
@@ -169,6 +190,7 @@ func die() -> void:
 	dead = true
 	_exit_stagger()
 	died.emit()
+	Juice.burst(self, global_position + Vector3(0, 0.8, 0), Color(0.7, 0.05, 0.03), 30, 8.0, 0.04, 0.6, "DeathBurst")
 	get_tree().call_group("player", "on_enemy_killed", last_source)
 	($CollisionShape3D as CollisionShape3D).set_deferred("disabled", true)
 	var ap := _anim_player()
@@ -176,6 +198,8 @@ func die() -> void:
 	if ThemeLoader.has_anim(ap, death_anim):
 		ThemeLoader.play(ap, death_anim)
 		await get_tree().create_timer(ThemeLoader.anim_length(ap, death_anim)).timeout
+	elif is_inside_tree():
+		_launch_corpse()
 	if is_inside_tree():
 		queue_free()
 

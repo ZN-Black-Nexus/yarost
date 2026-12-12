@@ -58,3 +58,5 @@ environment = SubResource("6")
 script = ExtResource("3")
 
 [node name="PauseMenu" parent="." instance=ExtResource("5")]
+
+[node name="Effects" type="Node3D" parent="."]

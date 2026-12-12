@@ -20,6 +20,12 @@ const GLORY_LUNGE_TIME := 0.12
 const GLORY_STOP_DIST := 1.5
 const HITSTOP_SCALE := 0.15
 const HITSTOP_TIME := 0.12
+const TRAUMA_DECAY := 1.6
+const SHAKE_OFFSET := 0.12
+const SHAKE_ROLL := 0.05
+const FOV_RECOVER := 60.0
+const DASH_FOV_KICK := 12.0
+const SLIDE_FOV_KICK := 6.0
 const STAND_HEIGHT := 0.7
 const SLIDE_HEIGHT := 0.15
 const MELEE_KNOCKBACK := 5.0
@@ -57,6 +63,10 @@ var _slide_speed := 0.0
 var glory_heal := 25
 var _glory_left := 0.0
 var _glory_prompt := false
+var trauma := 0.0
+var _fov_kick := 0.0
+var _gun_base_pos := Vector3.ZERO
+var _gun_base_rot := Vector3.ZERO
 var _dash_dir := Vector3.ZERO
 var dead := false
 var mouse_captured := false
@@ -86,6 +96,8 @@ func _ready() -> void:
 	dash_charges = max_dash_charges
 	attack_speed = float(Difficulty.value("attack_speed_mult"))
 	camera.fov = GameSettings.fov
+	_gun_base_pos = gun_model.position
+	_gun_base_rot = gun_model.rotation
 	_apply_theme_models()
 	set_mouse_captured(true)
 	# HUD is a sibling that readies after us; wait one frame before first update.
@@ -218,9 +230,25 @@ func _update_camera() -> void:
 		offset.z = clampf(max_d, 0.3, offset.z)
 	camera.position = offset
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if not first_person:
 		_update_camera()
+	_update_shake(delta)
+
+## Screen shake ("trauma" model: shake grows with the square of trauma and decays quickly) and
+## field-of-view kicks. Uses camera offsets, so it never fights aiming or the third-person rig.
+func _update_shake(delta: float) -> void:
+	trauma = maxf(0.0, trauma - TRAUMA_DECAY * delta)
+	var s := trauma * trauma
+	camera.h_offset = randf_range(-1.0, 1.0) * SHAKE_OFFSET * s
+	camera.v_offset = randf_range(-1.0, 1.0) * SHAKE_OFFSET * s
+	camera.rotation.z = randf_range(-1.0, 1.0) * SHAKE_ROLL * s
+	var floor_kick := SLIDE_FOV_KICK if _slide_left > 0.0 else 0.0
+	_fov_kick = move_toward(_fov_kick, floor_kick, FOV_RECOVER * delta)
+	camera.fov = GameSettings.fov + _fov_kick
+
+func add_trauma(amount: float) -> void:
+	trauma = minf(1.0, trauma + amount)
 
 func attack() -> void:
 	if dead or _attack_cd > 0.0:
@@ -254,7 +282,60 @@ func melee() -> int:
 	_body_oneshot("melee")
 	if not _weapon_anim("melee", "attack"):
 		_swing_animation()  # no themed animation: built-in placeholder swing
+	_slash_effect()
+	add_trauma(0.18)
+	if hits > 0:
+		add_trauma(0.3)
+		Juice.hitstop(get_tree(), 0.2, 0.07)
 	return hits
+
+## Short bright flash plus a light at the muzzle.
+func _muzzle_flash() -> void:
+	var flash := MeshInstance3D.new()
+	flash.name = "MuzzleFlash"
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.08
+	mesh.height = 0.16
+	flash.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.85, 0.4)
+	flash.material_override = mat
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.7, 0.3)
+	light.light_energy = 2.5
+	light.omni_range = 6.0
+	flash.add_child(light)
+	muzzle.add_child(flash)
+	get_tree().create_timer(0.05).timeout.connect(flash.queue_free)
+
+## Viewmodel kicks back and tilts up, then settles.
+func _gun_recoil() -> void:
+	gun_model.position = _gun_base_pos + Vector3(0, 0.015, 0.09)
+	gun_model.rotation = _gun_base_rot + Vector3(0.22, 0, 0)
+	var tween := create_tween().set_parallel(true)
+	tween.tween_property(gun_model, "position", _gun_base_pos, 0.13)
+	tween.tween_property(gun_model, "rotation", _gun_base_rot, 0.13)
+
+## A bright streak sweeping across the view for melee swings.
+func _slash_effect() -> void:
+	var slash := MeshInstance3D.new()
+	slash.name = "SlashArc"
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(2.0, 0.05, 0.05)
+	slash.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1, 1, 1, 0.95)
+	slash.material_override = mat
+	slash.position = Vector3(0, -0.05, -1.4)
+	slash.rotation.z = deg_to_rad(-65.0)
+	pivot.add_child(slash)
+	var tween := create_tween().set_parallel(true)
+	tween.tween_property(slash, "rotation:z", deg_to_rad(65.0), 0.13)
+	tween.tween_property(mat, "albedo_color:a", 0.0, 0.16)
+	tween.chain().tween_callback(slash.queue_free)
 
 func _swing_animation() -> void:
 	var tween := create_tween()
@@ -264,6 +345,9 @@ func _swing_animation() -> void:
 func shoot() -> void:
 	_body_oneshot("shoot")
 	_weapon_anim("gun", "attack")
+	_muzzle_flash()
+	_gun_recoil()
+	add_trauma(0.12)
 	var bullet := bullet_scene.instantiate()
 	get_parent().add_child(bullet)
 	bullet.launch(muzzle.global_position, -camera.global_transform.basis.z)
@@ -345,6 +429,8 @@ func try_dash() -> bool:
 	_slide_left = 0.0
 	dash_charges -= 1
 	_update_hud()
+	_fov_kick = DASH_FOV_KICK
+	add_trauma(0.1)
 	_body_oneshot("dash")
 	return true
 
@@ -406,14 +492,13 @@ func try_glory_kill() -> bool:
 	tween.tween_property(self, "global_position", stop, GLORY_LUNGE_TIME)
 	tween.tween_callback(func():
 		if is_instance_valid(target) and target.glory_kill():
+			add_trauma(0.8)
 			_hitstop())
 	return true
 
 ## A few frames of slow motion for impact. The timer ignores time scale, so it always restores.
 func _hitstop() -> void:
-	Engine.time_scale = HITSTOP_SCALE
-	get_tree().create_timer(HITSTOP_TIME, true, false, true).timeout.connect(
-		func(): Engine.time_scale = 1.0)
+	Juice.hitstop(get_tree(), HITSTOP_SCALE, HITSTOP_TIME)
 
 func _update_glory_prompt() -> void:
 	var available := not dead and _glory_left <= 0.0 and find_glory_target() != null
@@ -437,6 +522,7 @@ func on_enemy_killed(source: String) -> void:
 		amount += melee_heal_bonus
 	elif source == "glory":
 		amount += glory_heal
+	add_trauma(0.15)
 	heal(amount)
 
 func take_damage(amount: int) -> void:
@@ -444,6 +530,10 @@ func take_damage(amount: int) -> void:
 		return
 	health = maxi(0, health - amount)
 	_update_hud()
+	add_trauma(0.25 + amount / 60.0)
+	var hud := get_node_or_null("/root/Main/HUD")
+	if hud and hud.has_method("flash_damage"):
+		hud.flash_damage(clampf(amount / 25.0, 0.3, 1.0))
 	if health == 0:
 		die()
 	else:

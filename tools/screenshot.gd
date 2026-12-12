@@ -33,6 +33,21 @@ func run():
 		m.add_child(v)
 		await process_frame
 		v.take_damage(22 if scene_name == "enemy" else 50)
+	if OS.get_environment("SHOT_FIGHT") == "1":
+		var victims: Array = []
+		for x in [-1.5, 0.0, 1.5]:
+			var v: Node3D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+			v.position = Vector3(x, 1, -6)
+			v.speed = 0.0
+			m.add_child(v)
+			victims.append(v)
+		await process_frame
+		await process_frame
+		victims[0].take_damage(12, "gun")
+		victims[1].take_damage(1000, "gun", Vector3(0, 0, -4))
+		victims[2].take_damage(22, "gun")
+		m.get_node("Player").shoot()
+		m.get_node("Player").add_trauma(0.6)
 	if OS.get_environment("SHOT_ENEMIES") == "1":
 		var x := -3.0
 		for n in ["enemy", "enemy_brute", "enemy_crawler"]:
@@ -41,7 +56,11 @@ func run():
 			e.speed = 0.0
 			m.add_child(e)
 			x += 3.0
-	for i in 30: await process_frame
+	var wait := int(OS.get_environment("SHOT_FRAMES")) if OS.get_environment("SHOT_FRAMES") != "" else 30
+	for i in wait: await process_frame
+	if OS.get_environment("SHOT_DELAY") != "":
+		await create_timer(float(OS.get_environment("SHOT_DELAY"))).timeout
+		await process_frame
 	_save()
 
 func _save() -> void:

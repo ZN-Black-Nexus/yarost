@@ -37,6 +37,7 @@ func run() -> void:
 		"test_shooting": test_shooting,
 		"test_weapons_and_melee": test_weapons_and_melee,
 		"test_movement": test_movement,
+	"test_juice": test_juice,
 	"test_glory_kills": test_glory_kills,
 	"test_view_toggle": test_view_toggle,
 		"test_enemy_attack_and_player_death": test_enemy_attack_and_player_death,
@@ -347,7 +348,7 @@ func test_glory_kills() -> void:
 	check(not is_instance_valid(front) or front.dead, "the staggered enemy is executed")
 	check(p.global_position.distance_to(spot) < 2.4, "player lunged to the victim (%.2f away)" % p.global_position.distance_to(spot))
 	check(p.health == hp0 + p.glory_heal, "glory kill heals %d (hp %d -> %d)" % [p.glory_heal, hp0, p.health])
-	check(m.get_node_or_null("GloryBurst") != null, "gore burst spawned")
+	check(m.get_node("Effects").get_node_or_null("GloryBurst") != null, "gore burst spawned")
 	await seconds(0.6)
 	check(Engine.time_scale == 1.0, "hit-stop restored normal time")
 	check(not m.get_node("HUD/GloryPrompt").visible, "prompt hidden afterwards")
@@ -377,6 +378,99 @@ func test_glory_kills() -> void:
 	check(p.health == before + 4 + 30, "intense: glory heals kill-heal + glory-heal (%d -> %d)" % [before, p.health])
 	m.queue_free()
 	Difficulty.current_id = "normal"
+	await frames(2)
+
+func test_juice() -> void:
+	print("[juice: shake, flashes, bursts, corpses]")
+	var m := await with_difficulty("normal")
+	var p = m.get_node("Player")
+	m.get_node("EnemySpawner").queue_free()
+	var fx: Node = m.get_node("Effects")
+	await seconds(0.4)
+	# camera shake
+	p.add_trauma(1.0)
+	var peak := 0.0
+	for i in 6:
+		await process_frame
+		peak = maxf(peak, absf(p.camera.h_offset) + absf(p.camera.v_offset) + absf(p.camera.rotation.z))
+	check(peak > 0.01, "trauma shakes the camera (peak %.3f)" % peak)
+	await seconds(2.2)
+	check(p.trauma == 0.0 and p.camera.h_offset == 0.0 and p.camera.rotation.z == 0.0, "shake decays to a still camera")
+	# FOV kick
+	p.dash_charges = p.max_dash_charges
+	p.try_dash()
+	await process_frame
+	await process_frame
+	check(p.camera.fov > GameSettings.fov + 5.0, "dash kicks the FOV (%.1f)" % p.camera.fov)
+	await seconds(0.6)
+	check(is_equal_approx(p.camera.fov, GameSettings.fov), "FOV settles back (%.1f)" % p.camera.fov)
+	# muzzle flash + recoil + tracer
+	var base_z: float = p.gun_model.position.z
+	p.shoot()
+	await process_frame
+	check(p.muzzle.get_node_or_null("MuzzleFlash") != null, "muzzle flash appears")
+	check(p.gun_model.position.z > base_z + 0.04, "gun kicks back (%.3f vs %.3f)" % [p.gun_model.position.z, base_z])
+	var bullet: Node3D = get_nodes_in_group("bullets")[0]
+	check(bullet.get_node("MeshInstance3D").mesh is CapsuleMesh and (-bullet.global_transform.basis.z).dot(Vector3.FORWARD) > 0.99, "bullet is a tracer streak aimed along its path")
+	await seconds(0.3)
+	check(p.muzzle.get_node_or_null("MuzzleFlash") == null and is_equal_approx(p.gun_model.position.z, base_z), "flash gone, gun settled")
+
+	# enemy hit feedback
+	var e := make_enemy(m, Vector3(0, 1, -12))
+	await frames(2)
+	var mesh: MeshInstance3D = e.get_node("MeshInstance3D")
+	e.take_damage(1, "gun")
+	await process_frame
+	check(mesh.material_overlay != null, "hit flashes the enemy white")
+	check(mesh.scale.x > 1.05, "hit punches the enemy's scale (%.2f)" % mesh.scale.x)
+	check(fx.get_node_or_null("HitBurst") != null, "hit sprays a burst")
+	await seconds(0.3)
+	check(mesh.material_overlay == null and is_equal_approx(mesh.scale.x, 1.0), "flash and scale recover")
+	# corpse launch
+	var pos: Vector3 = e.global_position
+	e.take_damage(1000, "gun")
+	await frames(2)
+	check(not is_instance_valid(e) or e.is_queued_for_deletion(), "enemy itself is removed at once")
+	var corpse: Node3D = fx.get_node_or_null("Corpse")
+	check(corpse != null and corpse.get_child_count() > 0, "visuals continue as a corpse")
+	check(fx.get_node_or_null("DeathBurst") != null, "death sprays gore")
+	var c0: Vector3 = corpse.global_position
+	await seconds(0.3)
+	check(corpse.global_position.distance_to(c0) > 1.0, "corpse is flung (%.1f units)" % corpse.global_position.distance_to(c0))
+	await seconds(0.8)
+	check(not is_instance_valid(corpse), "corpse cleans itself up")
+
+	# melee hit: slash, shake, hit-stop (the dash above moved the player, so reset first)
+	p.global_position = Vector3(0, 0.9, 0)
+	await frames(3)
+	var near := make_enemy(m, Vector3(0, 1, -2.0))
+	await seconds(0.3)
+	p.set_weapon(1)
+	p._attack_cd = 0.0
+	p.trauma = 0.0
+	var hits: int = p.melee()
+	check(hits == 1 and p.pivot.get_node_or_null("SlashArc") != null, "melee swing draws a slash arc")
+	check(Engine.time_scale < 0.5, "melee hit triggers a hit-stop (%.2f)" % Engine.time_scale)
+	check(p.trauma > 0.4, "melee hit shakes the screen hard (%.2f)" % p.trauma)
+	await seconds(0.4)
+	check(Engine.time_scale == 1.0, "hit-stop ends")
+	# spark on bullet impact
+	p.set_weapon(0)
+	var target := make_enemy(m, Vector3(0, 1, -9))
+	await frames(2)
+	p._attack_cd = 0.0
+	p.shoot()
+	await seconds(0.5)
+	check(fx.get_node_or_null("Spark") != null, "bullet impact throws sparks")
+	# damage vignette
+	p.heal(1000)
+	p.trauma = 0.0
+	p.take_damage(20)
+	await process_frame
+	check(m.get_node("HUD/DamageFlash").color.a > 0.1 and p.trauma > 0.3, "getting hit flashes the screen red and shakes")
+	await seconds(0.6)
+	check(m.get_node("HUD/DamageFlash").color.a < 0.01, "red flash fades")
+	m.queue_free()
 	await frames(2)
 
 func test_input_map() -> void:

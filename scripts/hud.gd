@@ -8,6 +8,7 @@ signal menu_requested
 @onready var wave_label: Label = $WaveLabel
 @onready var dash_label: Label = $DashLabel
 @onready var glory_prompt: Label = $GloryPrompt
+@onready var damage_flash: ColorRect = $DamageFlash
 @onready var game_over: Control = $GameOver
 @onready var game_over_text: Label = $GameOver/VBox/Summary
 @onready var restart_button: Button = $GameOver/VBox/RestartButton
@@ -39,3 +40,8 @@ func set_dash(charges: int, max_charges: int) -> void:
 
 func set_glory_prompt(on: bool) -> void:
 	glory_prompt.visible = on
+
+## Red vignette-ish flash when the player is hurt (strength 0..1).
+func flash_damage(strength: float) -> void:
+	damage_flash.color.a = 0.45 * strength
+	create_tween().tween_property(damage_flash, "color:a", 0.0, 0.3)
