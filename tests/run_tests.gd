@@ -758,7 +758,7 @@ func test_theme_environment() -> void:
 	check(not denv.fog_enabled, "no fog leaked into the default theme")
 	check(not (denv.sky.sky_material is PanoramaSkyMaterial) and denv.sky.sky_material.sky_top_color != Color(0.05, 0.05, 0.15, 1), "no sky leaked into the default theme")
 	var gm := (m.get_node("Ground") as MeshInstance3D).get_surface_override_material(0) as StandardMaterial3D
-	check(gm.albedo_texture == null, "no ground texture leaked into the default theme")
+	check(gm.albedo_texture != null and gm.albedo_texture.resource_path.ends_with("grid.png"), "default theme keeps the grid floor (no theme texture leaked)")
 	check(m.get_node_or_null("Level") == null and m.get_node("DirectionalLight3D").light_energy == 1.0, "no level or sun changes leaked")
 	m.queue_free()
 	await frames(2)
