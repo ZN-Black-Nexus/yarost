@@ -95,6 +95,27 @@ custom_minimum_size = Vector2(40, 0)
 layout_mode = 2
 text = "75"
 
+[node name="SfxRow" type="HBoxContainer" parent="Center/Panel/VBox"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Center/Panel/VBox/SfxRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+text = "Sound effects"
+
+[node name="SfxSlider" type="HSlider" parent="Center/Panel/VBox/SfxRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 1
+max_value = 100.0
+step = 1.0
+value = 70.0
+
+[node name="SfxValue" type="Label" parent="Center/Panel/VBox/SfxRow"]
+custom_minimum_size = Vector2(40, 0)
+layout_mode = 2
+text = "70"
+
 [node name="BackButton" type="Button" parent="Center/Panel/VBox"]
 layout_mode = 2
 text = "Back"

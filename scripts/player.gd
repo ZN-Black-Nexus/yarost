@@ -284,6 +284,7 @@ func melee() -> int:
 		_swing_animation()  # no themed animation: built-in placeholder swing
 	_slash_effect()
 	add_trauma(0.18)
+	Sfx.play(self, "swing", -2.0)
 	if hits > 0:
 		add_trauma(0.3)
 		Juice.hitstop(get_tree(), 0.2, 0.07)
@@ -348,6 +349,7 @@ func shoot() -> void:
 	_muzzle_flash()
 	_gun_recoil()
 	add_trauma(0.12)
+	Sfx.play(self, "gun", -3.0)
 	var bullet := bullet_scene.instantiate()
 	get_parent().add_child(bullet)
 	bullet.launch(muzzle.global_position, -camera.global_transform.basis.z)
@@ -431,6 +433,7 @@ func try_dash() -> bool:
 	_update_hud()
 	_fov_kick = DASH_FOV_KICK
 	add_trauma(0.1)
+	Sfx.play(self, "dash", -4.0)
 	_body_oneshot("dash")
 	return true
 
@@ -531,6 +534,7 @@ func take_damage(amount: int) -> void:
 	health = maxi(0, health - amount)
 	_update_hud()
 	add_trauma(0.25 + amount / 60.0)
+	Sfx.play(self, "hurt", 0.0, 0.04)
 	var hud := get_node_or_null("/root/Main/HUD")
 	if hud and hud.has_method("flash_damage"):
 		hud.flash_damage(clampf(amount / 25.0, 0.3, 1.0))

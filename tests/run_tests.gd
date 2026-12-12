@@ -37,6 +37,7 @@ func run() -> void:
 		"test_shooting": test_shooting,
 		"test_weapons_and_melee": test_weapons_and_melee,
 		"test_movement": test_movement,
+	"test_audio": test_audio,
 	"test_juice": test_juice,
 	"test_glory_kills": test_glory_kills,
 	"test_view_toggle": test_view_toggle,
@@ -470,6 +471,82 @@ func test_juice() -> void:
 	check(m.get_node("HUD/DamageFlash").color.a > 0.1 and p.trauma > 0.3, "getting hit flashes the screen red and shakes")
 	await seconds(0.6)
 	check(m.get_node("HUD/DamageFlash").color.a < 0.01, "red flash fades")
+	m.queue_free()
+	await frames(2)
+
+func sfx_count() -> int:
+	return root.get_children().filter(func(c): return c is AudioStreamPlayer).size()
+
+func test_audio() -> void:
+	print("[audio]")
+	for n in ["gun", "swing", "hit", "kill", "glory", "dash", "hurt", "stagger"]:
+		var path := "res://assets/sfx/%s.wav" % n
+		var s := load(path) as AudioStreamWAV if ResourceLoader.exists(path) else null
+		check(s != null and s.get_length() > 0.1 and s.get_length() < 1.2, "%s.wav loads (%.2fs)" % [n, s.get_length() if s else -1.0])
+	var m := await with_difficulty("normal")
+	var p = m.get_node("Player")
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.3)
+	GameSettings.sfx_volume = 0.7
+	var pl := Sfx.play(p, "gun")
+	check(pl != null and pl.stream != null and pl.get_parent() == root, "Sfx.play creates a player with the stream")
+	check(Sfx.play(p, "no_such_sound") == null, "unknown sound is ignored")
+	GameSettings.sfx_volume = 0.0
+	check(Sfx.play(p, "gun") == null, "volume 0 mutes")
+	GameSettings.sfx_volume = 0.35
+	var quiet := Sfx.play(p, "gun", 0.0)
+	check(is_equal_approx(quiet.volume_db, linear_to_db(0.35)), "volume setting scales loudness (%.1f dB)" % quiet.volume_db)
+	GameSettings.sfx_volume = 0.7
+	await seconds(1.5)
+	check(sfx_count() == 0, "finished sounds clean themselves up (%d left)" % sfx_count())
+
+	# gameplay hooks
+	var before := sfx_count()
+	p.shoot()
+	check(sfx_count() == before + 1, "shooting plays a sound")
+	before = sfx_count()
+	p.set_weapon(1)
+	p._attack_cd = 0.0
+	p.melee()
+	check(sfx_count() == before + 1, "a melee swing (miss) plays the swing sound")
+	await seconds(1.0)
+	var e := make_enemy(m, Vector3(0, 1, -20))
+	await frames(2)
+	before = sfx_count()
+	e.take_damage(1, "gun")
+	check(sfx_count() == before + 1, "hitting an enemy plays a hit sound")
+	before = sfx_count()
+	e.take_damage(21, "gun")
+	check(e.staggered and sfx_count() == before + 2, "stagger plays hit + stagger cue (%d new)" % (sfx_count() - before))
+	before = sfx_count()
+	e.take_damage(1000, "gun")
+	check(sfx_count() >= before + 2, "killing plays hit + kill sounds (%d new)" % (sfx_count() - before))
+	await seconds(0.5)
+	before = sfx_count()
+	p.dash_charges = p.max_dash_charges
+	p.try_dash()
+	check(sfx_count() == before + 1, "dash plays a sound")
+	before = sfx_count()
+	p.take_damage(5)
+	check(sfx_count() == before + 1, "getting hurt plays a sound")
+	await seconds(1.0)
+
+	# options slider
+	GameSettings.path = "user://test_settings.cfg"
+	var panel: Control = (load("res://scenes/options_panel.tscn") as PackedScene).instantiate()
+	root.add_child(panel)
+	await frames(2)
+	panel.sfx_slider.value = 30.0
+	check(is_equal_approx(GameSettings.sfx_volume, 0.3) and panel.sfx_value.text == "30", "options slider sets the SFX volume")
+	GameSettings.sfx_volume = 0.7
+	GameSettings.save_settings()
+	GameSettings.sfx_volume = 0.1
+	GameSettings.load_settings()
+	check(is_equal_approx(GameSettings.sfx_volume, 0.7), "SFX volume is saved and loaded")
+	DirAccess.remove_absolute(GameSettings.path)
+	GameSettings.path = "user://settings.cfg"
+	GameSettings.sfx_volume = 0.7
+	panel.queue_free()
 	m.queue_free()
 	await frames(2)
 

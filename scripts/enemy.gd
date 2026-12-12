@@ -96,6 +96,7 @@ func take_damage(amount: int, source: String = "", knockback: Vector3 = Vector3.
 
 ## White flash, scale pop and a spray of blood-red sparks on every hit.
 func _hit_feedback(knockback: Vector3) -> void:
+	Sfx.play(self, "hit", -5.0)
 	Juice.flash(self)
 	Juice.punch_scale(_visual(), 1.14)
 	var pos := global_position + Vector3(0, 0.8, 0)
@@ -111,6 +112,7 @@ func _enter_stagger() -> void:
 	staggered = true
 	_stagger_used = true
 	_stagger_left = stagger_time
+	Sfx.play(self, "stagger", -2.0, 0.02)
 	add_to_group("staggered")
 	_marker = MeshInstance3D.new()
 	var mesh := SphereMesh.new()
@@ -190,6 +192,7 @@ func die() -> void:
 	dead = true
 	_exit_stagger()
 	died.emit()
+	Sfx.play(self, "glory" if glory_killed else "kill", 0.0 if glory_killed else -2.0)
 	Juice.burst(self, global_position + Vector3(0, 0.8, 0), Color(0.7, 0.05, 0.03), 30, 8.0, 0.04, 0.6, "DeathBurst")
 	get_tree().call_group("player", "on_enemy_killed", last_source)
 	($CollisionShape3D as CollisionShape3D).set_deferred("disabled", true)

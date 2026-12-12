@@ -37,7 +37,24 @@ executions keep you alive.
 - Staggered enemies can still be killed normally; if you wait too long the stagger wears off,
   and an enemy only staggers once.
 
+## Impact feedback ("juice")
+
+Everything below is generic code, so it works with any theme's models and animations:
+
+- **Camera shake** scales with the impact: shots, melee swings (more when they connect), kills,
+  taking damage, dashes and especially glory kills. **FOV kicks** on dashes and slides.
+- **Hits** flash the enemy white, pop its scale and spray blood-red sparks; **kills** spray gore and
+  fling the body away from you, tumbling (models with a `death` animation play it instead).
+- **Gun:** muzzle flash with a light, viewmodel recoil, glowing tracer bullets, sparks on impact.
+- **Melee:** a slash arc across the view and a short hit-stop when it connects.
+- **Getting hurt** flashes the screen red.
+- **Sound:** shots, swings, hits, kills, glory kills, dashes, damage and a "glory ready" ping.
+  The sounds are synthesised by `tools/gen_sfx.py` (edit the recipes and re-run to retune them);
+  the volume is in Options and saved.
+
 ## Tuning
 
 Every number above that depends on difficulty lives in `data/difficulties.cfg`. Movement and
-glory constants (dash speed, slide time, glory range, ...) are at the top of `scripts/player.gd`.
+glory constants (dash speed, slide time, glory range, shake and FOV kick strength, ...) are at the top
+of `scripts/player.gd`; hit-stop strength is in `scripts/juice.gd` and the per-hit effects are in
+`scripts/enemy.gd`.
