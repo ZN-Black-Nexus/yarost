@@ -20,8 +20,8 @@ func _ready() -> void:
 	restart_button.pressed.connect(func(): restart_requested.emit())
 	menu_button.pressed.connect(func(): menu_requested.emit())
 
-func set_health(value: int) -> void:
-	health_label.text = "Health: %d" % value
+func set_health(value: int, unlimited: bool = false) -> void:
+	health_label.text = "Health: ∞" if unlimited else "Health: %d" % value
 
 func set_weapon(weapon_name: String) -> void:
 	weapon_label.text = "Weapon: %s" % weapon_name
@@ -35,8 +35,8 @@ func show_game_over(wave: int) -> void:
 	$CrosshairH.visible = false
 	$CrosshairV.visible = false
 
-func set_dash(charges: int, max_charges: int) -> void:
-	dash_label.text = "Dash: " + "O".repeat(charges) + "-".repeat(maxi(0, max_charges - charges))
+func set_dash(charges: int, max_charges: int, unlimited: bool = false) -> void:
+	dash_label.text = "Dash: ∞" if unlimited else "Dash: " + "O".repeat(charges) + "-".repeat(maxi(0, max_charges - charges))
 
 func set_glory_prompt(on: bool) -> void:
 	glory_prompt.visible = on

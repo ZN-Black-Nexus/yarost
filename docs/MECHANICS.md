@@ -24,6 +24,11 @@ executions keep you alive.
 - **Dash charges** (3, or 4 on intense) recharge one at a time.
 - **Slide** boosts you to 1.6x run speed for about 0.8 s and drops the camera.
 
+## KILL mode
+
+The fourth difficulty. You cannot be damaged and dashes never run out, with run speed 19, double
+attack speed and swarms 2.5x the normal size. It is for letting off steam, not for challenge.
+
 ## Stagger and glory kills
 
 - When an enemy's health falls to the stagger threshold (30% of max, 40% on casual) it is

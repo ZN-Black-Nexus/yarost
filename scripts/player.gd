@@ -54,6 +54,8 @@ var _body_ap: AnimationPlayer
 var _weapon_aps := {}
 var _body_lock := 0.0
 var max_dash_charges := 3
+var invincible := false
+var infinite_dashes := false
 var dash_charges := 3
 var _dash_recharge := 0.0
 var _dash_left := 0.0
@@ -94,6 +96,8 @@ func _ready() -> void:
 	max_dash_charges = int(Difficulty.value("dash_charges"))
 	glory_heal = int(Difficulty.value("glory_heal"))
 	dash_charges = max_dash_charges
+	invincible = bool(Difficulty.value("invincible"))
+	infinite_dashes = bool(Difficulty.value("infinite_dashes"))
 	attack_speed = float(Difficulty.value("attack_speed_mult"))
 	camera.fov = GameSettings.fov
 	_gun_base_pos = gun_model.position
@@ -164,10 +168,10 @@ func set_mouse_captured(captured: bool) -> void:
 func _update_hud() -> void:
 	var hud := get_node_or_null("/root/Main/HUD")
 	if hud and hud.has_method("set_health"):
-		hud.set_health(health)
+		hud.set_health(health, invincible)
 		hud.set_weapon(WEAPON_NAMES[weapon])
 		if hud.has_method("set_dash"):
-			hud.set_dash(dash_charges, max_dash_charges)
+			hud.set_dash(dash_charges, max_dash_charges, infinite_dashes)
 	health_changed.emit(health)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -429,7 +433,8 @@ func try_dash() -> bool:
 	_dash_dir = dir.normalized()
 	_dash_left = DASH_TIME
 	_slide_left = 0.0
-	dash_charges -= 1
+	if not infinite_dashes:
+		dash_charges -= 1
 	_update_hud()
 	_fov_kick = DASH_FOV_KICK
 	add_trauma(0.1)
@@ -529,7 +534,7 @@ func on_enemy_killed(source: String) -> void:
 	heal(amount)
 
 func take_damage(amount: int) -> void:
-	if dead or _glory_left > 0.0:
+	if dead or invincible or _glory_left > 0.0:
 		return
 	health = maxi(0, health - amount)
 	_update_hud()

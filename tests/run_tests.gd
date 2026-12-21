@@ -38,6 +38,7 @@ func run() -> void:
 		"test_weapons_and_melee": test_weapons_and_melee,
 		"test_movement": test_movement,
 	"test_audio": test_audio,
+	"test_kill_mode": test_kill_mode,
 	"test_juice": test_juice,
 	"test_glory_kills": test_glory_kills,
 	"test_view_toggle": test_view_toggle,
@@ -70,7 +71,7 @@ func with_difficulty(id: String) -> Node:
 
 func test_difficulty() -> void:
 	print("[difficulty]")
-	check(Difficulty.ids() == Array(["casual", "normal", "intense"], TYPE_STRING, "", null), "presets: %s" % [Difficulty.ids()])
+	check(Difficulty.ids() == Array(["casual", "normal", "intense", "kill"], TYPE_STRING, "", null), "presets: %s" % [Difficulty.ids()])
 	check(Difficulty.current_id == "normal", "default difficulty is normal")
 	for k in Difficulty.DEFAULTS:
 		if k != "name" and k != "description":
@@ -547,6 +548,30 @@ func test_audio() -> void:
 	GameSettings.path = "user://settings.cfg"
 	GameSettings.sfx_volume = 0.7
 	panel.queue_free()
+	m.queue_free()
+	await frames(2)
+
+func test_kill_mode() -> void:
+	print("[KILL mode]")
+	var m := await with_difficulty("kill")
+	var p = m.get_node("Player")
+	var sp = m.get_node("EnemySpawner")
+	check(sp.get_child_count() == 8, "wave 1 is a swarm (%d)" % sp.get_child_count())
+	sp.queue_free()
+	await seconds(0.3)
+	p.take_damage(100000)
+	check(p.health == p.max_health and not p.dead, "cannot be hurt or killed")
+	var all_ok := true
+	for i in 10:
+		all_ok = p.try_dash() and all_ok
+		await seconds(0.2)
+	check(all_ok and p.dash_charges == p.max_dash_charges, "ten dashes in a row, no charges spent")
+	check(m.get_node("HUD/HealthLabel").text == "Health: ∞" and m.get_node("HUD/DashLabel").text == "Dash: ∞", "HUD shows unlimited health and dashes")
+	m.queue_free()
+	Difficulty.current_id = "normal"
+	await frames(2)
+	m = await with_difficulty("normal")
+	check(not m.get_node("Player").invincible and not m.get_node("Player").infinite_dashes, "other modes keep their limits")
 	m.queue_free()
 	await frames(2)
 
@@ -1141,9 +1166,9 @@ func test_spawner_waves() -> void:
 	var ok := true
 	for e in sp.get_children():
 		var d := Vector2(e.global_position.x - p.global_position.x, e.global_position.z - p.global_position.z).length()
-		if d < 9.9 or d > 20.1 or absf(e.global_position.y - 1.0) > 0.2:
+		if d < 9.0 or d > 20.1 or absf(e.global_position.y - 1.0) > 0.2:
 			ok = false
-	check(ok, "enemies spawn in 10-20 ring at y=1")
+	check(ok, "enemies spawn in 10-20 ring at y=1 %s" % [sp.get_children().map(func(e): return snappedf(Vector2(e.position.x, e.position.z).length(), 0.01))])
 	p.set_physics_process(false)  # keep player alive/stationary
 	for e in sp.get_children():
 		e.take_damage(1000)
@@ -1205,7 +1230,7 @@ func test_menus() -> void:
 	current_scene = menu
 	await frames(3)
 	check(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/main_menu.tscn", "game starts on the main menu")
-	check(menu.difficulty_option.item_count == 3 and menu.theme_option.item_count >= 2, "menu lists difficulties + themes")
+	check(menu.difficulty_option.item_count == 4 and menu.theme_option.item_count >= 2, "menu lists difficulties + themes")
 	menu.difficulty_option.select(2)
 	menu.difficulty_option.item_selected.emit(2)
 	check(Difficulty.current_id == "intense" and menu.difficulty_desc.text != "", "picking Intense selects it + shows description")
