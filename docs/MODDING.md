@@ -127,6 +127,15 @@ sets loop modes itself: `idle` and `walk` loop, everything else plays once.
 `ThemeLoader.validate_theme("my_theme")` reports animations that are still missing; for packs that
 simply lack some (no hurt animation, say) that is expected and harmless.
 
+Animations can also be sped up per slot, and a pack can ask for dying enemies to be flung while
+their death animation plays (`fling_corpses=true` under `[info]`):
+
+```ini
+[speeds.enemies/basic]
+attack=2.0
+death=2.2
+```
+
 ## Player and weapon models
 
 Same rules as enemy models (origin at the feet / hand, facing -Z, optional `AnimationPlayer`).

@@ -26,3 +26,12 @@ material).
 
 `assets/sfx/*.wav` are synthesised from scratch by `tools/gen_sfx.py` (noise, sine sweeps and
 envelopes). No recordings or third-party samples are used.
+
+## Quaternius Universal Animation Library and Universal Base Characters (CC0 1.0)
+
+Author: **Quaternius**. Free "Standard" editions, licence files included in `mods/ual/source/`.
+
+| Used as | Files | Source |
+|---|---|---|
+| Animations | `mods/ual/source/anim/ual_library.res` (extracted from `UAL1_Standard.glb` by `tools/build_anim_library.gd`) | https://quaternius.itch.io/universal-animation-library |
+| Enemy and player characters | `mods/ual/source/chars/` | https://quaternius.itch.io/universal-base-characters |

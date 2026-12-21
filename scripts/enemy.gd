@@ -200,7 +200,10 @@ func die() -> void:
 	var death_anim := "glory" if glory_killed and ThemeLoader.has_anim(ap, "glory") else "death"
 	if ThemeLoader.has_anim(ap, death_anim):
 		ThemeLoader.play(ap, death_anim)
-		await get_tree().create_timer(ThemeLoader.anim_length(ap, death_anim)).timeout
+		if ThemeLoader.read_info()["fling_corpses"]:
+			_launch_corpse()  # the model keeps playing its death animation in mid-air
+		else:
+			await get_tree().create_timer(ThemeLoader.anim_length(ap, death_anim)).timeout
 	elif is_inside_tree():
 		_launch_corpse()
 	if is_inside_tree():

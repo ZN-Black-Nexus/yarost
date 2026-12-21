@@ -41,6 +41,7 @@ static func read_info(theme_name: String = "") -> Dictionary:
 			raw_env[k] = cfg.get_value("environment", k)
 	return {
 		"env": raw_env,
+		"fling_corpses": bool(cfg.get_value("info", "fling_corpses", false)),
 		"name": cfg.get_value("info", "name", theme_name if theme_name != "" else active_theme()),
 		"description": cfg.get_value("info", "description", ""),
 		"author": cfg.get_value("info", "author", ""),
@@ -238,6 +239,13 @@ static func prepare_model(slot: String, inst: Node, theme_name: String = "") -> 
 		return
 	var aliases := read_aliases(slot) if theme_name == "" else _read_aliases_for(theme_name, slot)
 	ap.set_meta("aliases", aliases)
+	var cfg := ConfigFile.new()
+	cfg.load(theme_dir(theme_name) + "/theme.cfg")
+	var speeds := {}
+	if cfg.has_section("speeds." + slot):
+		for k in cfg.get_section_keys("speeds." + slot):
+			speeds[k] = float(cfg.get_value("speeds." + slot, k))
+	ap.set_meta("speeds", speeds)
 	for ours in ["idle", "walk", "attack", "hurt", "death", "jump", "shoot", "melee", "dash", "equip", "stagger", "glory"]:
 		var real := resolve(ap, ours)
 		if real != "":
@@ -270,12 +278,17 @@ static func play(ap: AnimationPlayer, anim: String) -> bool:
 	if real == "":
 		return false
 	if ap.current_animation != real or not ap.is_playing():
-		ap.play(real)
+		ap.play(real, -1, speed_of(ap, anim))
 	return true
 
 static func anim_length(ap: AnimationPlayer, anim: String) -> float:
 	var real := resolve(ap, anim)
-	return ap.get_animation(real).length if real != "" else 0.0
+	return ap.get_animation(real).length / speed_of(ap, anim) if real != "" else 0.0
+
+## Playback speed multiplier from theme.cfg [speeds.<slot>].
+static func speed_of(ap: AnimationPlayer, anim: String) -> float:
+	var speeds: Dictionary = ap.get_meta("speeds", {})
+	return float(speeds.get(anim, 1.0))
 
 static func is_playing(ap: AnimationPlayer, anim: String) -> bool:
 	var real := resolve(ap, anim)

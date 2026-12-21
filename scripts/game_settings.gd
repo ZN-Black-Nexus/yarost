@@ -2,7 +2,7 @@ class_name GameSettings
 extends RefCounted
 ## Player preferences, saved to user://settings.cfg.
 
-const DEFAULT_THEME := "quaternius"  # first run, before any saved choice
+const DEFAULT_THEME := "ual"  # first run, before any saved choice
 
 static var path := "user://settings.cfg"
 static var mouse_sensitivity := 0.003

@@ -1,0 +1,19 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="PackedScene" path="res://mods/ual/source/chars/Superhero_Male_FullBody.gltf" id="1"]
+[ext_resource type="AnimationLibrary" path="res://mods/ual/source/anim/ual_library.res" id="2"]
+[ext_resource type="Script" path="res://scripts/model_tint.gd" id="3"]
+
+[node name="Humanoid" type="Node3D"]
+script = ExtResource("3")
+tint = Color(0.45, 0.6, 1.0, 1)
+
+[node name="Character" parent="." instance=ExtResource("1")]
+rotation = Vector3(0, 3.141592653589793, 0)
+scale = Vector3(1.0, 1.0, 1.0)
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+root_node = NodePath("../Character")
+libraries = {
+&"": ExtResource("2")
+}

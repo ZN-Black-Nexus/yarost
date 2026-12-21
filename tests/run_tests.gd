@@ -48,7 +48,8 @@ func run() -> void:
 		"test_theme_environment": test_theme_environment,
 		"test_player_animation_hooks": test_player_animation_hooks,
 		"test_real_model_theme": test_real_model_theme,
-		"test_spawner_waves": test_spawner_waves,
+		"test_ual_theme": test_ual_theme,
+	"test_spawner_waves": test_spawner_waves,
 		"test_game_over_and_restart": test_game_over_and_restart,
 		"test_menus": test_menus,
 		"test_teardown": test_teardown,
@@ -573,6 +574,55 @@ func test_kill_mode() -> void:
 	m = await with_difficulty("normal")
 	check(not m.get_node("Player").invincible and not m.get_node("Player").infinite_dashes, "other modes keep their limits")
 	m.queue_free()
+	await frames(2)
+
+func pose_of(model: Node) -> Array:
+	var sk: Skeleton3D = model.find_children("*", "Skeleton3D", true, false)[0]
+	var out := []
+	for b in ["upperarm_l", "thigh_l", "thigh_r", "spine_02"]:
+		out.append(sk.get_bone_pose_rotation(sk.find_bone(b)))
+	return out
+
+func test_ual_theme() -> void:
+	print("[animated humanoids theme]")
+	var hard := ThemeLoader.validate_theme("ual").filter(func(x): return "cannot load" in x or "not found" in x)
+	check(hard.is_empty(), "theme loads cleanly")
+	ThemeLoader.active_override = "ual"
+	var m := load_main()
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.5)
+	for n in ["enemy", "enemy_brute", "enemy_crawler"]:
+		var e: Node3D = (load("res://scenes/%s.tscn" % n) as PackedScene).instantiate()
+		e.position = Vector3(12, 1, -12)
+		m.add_child(e)
+		await seconds(0.2)
+		var before := pose_of(e)
+		await seconds(0.17)
+		check(pose_of(e) != before, n + ": skeleton actually moves while walking")
+		var ap: AnimationPlayer = e.find_child("AnimationPlayer", true, false)
+		check(ap.get_playing_speed() > 1.2, "%s: walk sped up (x%.1f)" % [n, ap.get_playing_speed()])
+		check(ThemeLoader.anim_length(ap, "death") < 1.4, "%s: death is snappy (%.2fs)" % [n, ThemeLoader.anim_length(ap, "death")])
+		e.take_damage(1000)
+		await frames(3)
+		var corpse := m.get_node("Effects").get_node_or_null("Corpse")
+		check(corpse != null and corpse.get_node_or_null("Model") != null, n + ": animated body is flung")
+		await seconds(1.0)
+	var p = m.get_node("Player")
+	check(p._body_ap != null, "player body has the animation library")
+	p.set_first_person(false)
+	await seconds(0.2)
+	Input.action_press("move_forward")
+	await seconds(0.3)
+	check(p._body_ap.current_animation == "Sprint", "player sprints (%s)" % p._body_ap.current_animation)
+	Input.action_release("move_forward")
+	await seconds(0.3)
+	p.set_weapon(1)
+	p._attack_cd = 0.0
+	p.attack()
+	await frames(3)
+	check(p._body_ap.current_animation == "Sword_Attack" and p._body_ap.get_playing_speed() > 2.0, "fast sword swing")
+	m.queue_free()
+	ThemeLoader.active_override = ""
 	await frames(2)
 
 func test_input_map() -> void:
