@@ -23,18 +23,30 @@ static func active_theme() -> String:
 	return str(cfg.get_value("theme", "active", "default"))
 
 static func theme_dir(theme_name: String = "") -> String:
-	return "%s/%s" % [MODS_DIR, theme_name if theme_name != "" else active_theme()]
+	var n := theme_name if theme_name != "" else active_theme()
+	var builtin := "%s/%s" % [MODS_DIR, n]
+	if DirAccess.dir_exists_absolute(builtin):
+		return builtin
+	var mod := ModRegistry.by_id(n)
+	return str(mod["dir"]) if not mod.is_empty() and mod["dir"] != "" else builtin
 
+## Built-in packs plus enabled mods that carry a theme.
 static func list_themes() -> Array[String]:
 	var out: Array[String] = []
 	for d in DirAccess.get_directories_at(MODS_DIR):
 		out.append(d)
+	for m in ModRegistry.enabled_mods():
+		if m["has_theme"]:
+			out.append(m["id"])
 	return out
 
 ## theme.cfg contents with defaults filled in.
 static func read_info(theme_name: String = "") -> Dictionary:
+	return read_info_dir(theme_dir(theme_name), theme_name)
+
+static func read_info_dir(dir: String, theme_name: String = "") -> Dictionary:
 	var cfg := ConfigFile.new()
-	cfg.load(theme_dir(theme_name) + "/theme.cfg")
+	cfg.load(dir + "/theme.cfg")
 	var raw_env := {}
 	if cfg.has_section("environment"):
 		for k in cfg.get_section_keys("environment"):
@@ -59,16 +71,18 @@ static func enemy_model(type_id: String) -> Node3D:
 
 ## Instance of <theme>/<slot>.tscn (e.g. "player/body", "weapons/gun") or null.
 static func model(slot: String) -> Node3D:
-	var path := "%s/%s.tscn" % [theme_dir(), slot]
-	if not ResourceLoader.exists(path):
-		return null
-	var scene := load(path) as PackedScene
-	if scene == null:
-		push_warning("Theme model failed to load: " + path)
-		return null
-	var inst := scene.instantiate() as Node3D
-	prepare_model(slot, inst)
-	return inst
+	var dir := theme_dir()
+	for ext in ["tscn", "glb", "gltf"]:
+		var path := "%s/%s.%s" % [dir, slot, ext]
+		if not FileAccess.file_exists(path) and not ResourceLoader.exists(path):
+			continue
+		var inst := ModelLoader.load_scene(path)
+		if inst == null:
+			push_warning("Theme model failed to load: " + path)
+			return null
+		prepare_model(slot, inst, dir)
+		return inst
+	return null
 
 ## Loads an image-based texture from the theme folder; works for imported and raw files.
 static func load_texture(file_name: String) -> Texture2D:
@@ -169,11 +183,13 @@ static func apply_to_world(world: Node3D) -> void:
 
 ## Human-readable problems with a theme pack (empty = fine). Used by tests and modders.
 static func validate_theme(theme_name: String) -> Array[String]:
+	return validate_theme_dir(theme_dir(theme_name))
+
+static func validate_theme_dir(dir: String) -> Array[String]:
 	var problems: Array[String] = []
-	var dir := theme_dir(theme_name)
 	if not FileAccess.file_exists(dir + "/theme.cfg"):
 		problems.append("missing theme.cfg")
-	var info := read_info(theme_name)
+	var info := read_info_dir(dir)
 	for key in ["sky", "ground_texture", "level"]:
 		var file := str(info["env"].get(key, ""))
 		if file != "" and not FileAccess.file_exists("%s/%s" % [dir, file]):
@@ -186,24 +202,23 @@ static func validate_theme(theme_name: String) -> Array[String]:
 		var ls := load(lp) as PackedScene if ResourceLoader.exists(lp) else null
 		if ls == null:
 			problems.append("level scene cannot be loaded")
-	_validate_models(dir + "/enemies", REQUIRED_ANIMATIONS, problems, theme_name)
-	_validate_models(dir + "/player", PLAYER_ANIMATIONS, problems, theme_name)
-	_validate_models(dir + "/weapons", WEAPON_ANIMATIONS, problems, theme_name)
+	_validate_models(dir + "/enemies", REQUIRED_ANIMATIONS, problems, dir)
+	_validate_models(dir + "/player", PLAYER_ANIMATIONS, problems, dir)
+	_validate_models(dir + "/weapons", WEAPON_ANIMATIONS, problems, dir)
 	return problems
 
-static func _validate_models(models_dir: String, required: Array[String], problems: Array[String], theme_name: String = "") -> void:
+static func _validate_models(models_dir: String, required: Array[String], problems: Array[String], dir: String = "") -> void:
 	if not DirAccess.dir_exists_absolute(models_dir):
 		return
 	var folder := models_dir.get_file()
 	for f in DirAccess.get_files_at(models_dir):
-		if not f.ends_with(".tscn"):
+		if not (f.ends_with(".tscn") or f.ends_with(".glb") or f.ends_with(".gltf")):
 			continue
-		var scene := load("%s/%s" % [models_dir, f]) as PackedScene
-		if scene == null:
+		var inst: Node = ModelLoader.load_scene("%s/%s" % [models_dir, f])
+		if inst == null:
 			problems.append("%s/%s: cannot load" % [folder, f])
 			continue
-		var inst := scene.instantiate()
-		prepare_model("%s/%s" % [folder, f.get_basename()], inst, theme_name)
+		prepare_model("%s/%s" % [folder, f.get_basename()], inst, dir)
 		var ap := inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		if ap == null:
 			problems.append("%s/%s: no AnimationPlayer (animations will be skipped)" % [folder, f])
@@ -221,9 +236,9 @@ static func _validate_models(models_dir: String, required: Array[String], proble
 
 const LOOPING: Array[String] = ["idle", "walk", "stagger"]
 
-static func read_aliases(slot: String) -> Dictionary:
+static func read_aliases(slot: String, dir: String = "") -> Dictionary:
 	var cfg := ConfigFile.new()
-	cfg.load(theme_dir() + "/theme.cfg")
+	cfg.load((dir if dir != "" else theme_dir()) + "/theme.cfg")
 	var out := {}
 	var section := "animations." + slot
 	if cfg.has_section(section):
@@ -233,15 +248,21 @@ static func read_aliases(slot: String) -> Dictionary:
 
 ## Attaches the alias map to the model's AnimationPlayer and sets loop modes
 ## (idle/walk loop, everything else plays once) so packs need no editing.
-static func prepare_model(slot: String, inst: Node, theme_name: String = "") -> void:
+## A theme.cfg `[rig.<slot>] set="humanoid"` gives a glTF model the built-in humanoid
+## animations (and sensible names/speeds for them) without the modder animating anything.
+static func prepare_model(slot: String, inst: Node, dir: String = "") -> void:
+	var cfg := ConfigFile.new()
+	cfg.load((dir if dir != "" else theme_dir()) + "/theme.cfg")
+	var rig := str(cfg.get_value("rig." + slot, "set", ""))
+	if rig != "":
+		ModelLoader.attach_rig(inst, rig)
 	var ap := inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if ap == null:
 		return
-	var aliases := read_aliases(slot) if theme_name == "" else _read_aliases_for(theme_name, slot)
+	var aliases := ModelLoader.rig_section("animations", rig, slot) if rig != "" else {}
+	aliases.merge(read_aliases(slot, dir), true)
 	ap.set_meta("aliases", aliases)
-	var cfg := ConfigFile.new()
-	cfg.load(theme_dir(theme_name) + "/theme.cfg")
-	var speeds := {}
+	var speeds := ModelLoader.rig_section("speeds", rig, slot) if rig != "" else {}
 	if cfg.has_section("speeds." + slot):
 		for k in cfg.get_section_keys("speeds." + slot):
 			speeds[k] = float(cfg.get_value("speeds." + slot, k))
@@ -250,16 +271,6 @@ static func prepare_model(slot: String, inst: Node, theme_name: String = "") -> 
 		var real := resolve(ap, ours)
 		if real != "":
 			ap.get_animation(real).loop_mode = Animation.LOOP_LINEAR if ours in LOOPING else Animation.LOOP_NONE
-
-static func _read_aliases_for(theme_name: String, slot: String) -> Dictionary:
-	var cfg := ConfigFile.new()
-	cfg.load(theme_dir(theme_name) + "/theme.cfg")
-	var out := {}
-	var section := "animations." + slot
-	if cfg.has_section(section):
-		for k in cfg.get_section_keys(section):
-			out[k] = str(cfg.get_value(section, k))
-	return out
 
 ## The model's real animation name for one of ours, or "" if it has none.
 static func resolve(ap: AnimationPlayer, anim: String) -> String:

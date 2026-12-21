@@ -29,26 +29,10 @@ const DASH_FOV_KICK := 12.0
 const SLIDE_FOV_KICK := 6.0
 const STAND_HEIGHT := 0.7
 const SLIDE_HEIGHT := 0.15
-const MELEE_KNOCKBACK := 5.0
 const AIM_RANGE := 120.0
-# Alt attacks (right click), one per weapon, on their own cooldowns.
-const ALT_NAMES: Array[String] = ["Blast", "Whirlwind"]
-const ALT_COOLDOWNS: Array[float] = [3.0, 4.0]
-const BLAST_PELLETS := 9
-const BLAST_SPREAD := 0.09
-const BLAST_RECOIL := 14.0
-const WHIRL_RANGE := 3.5
-const WHIRL_DAMAGE := 30
-const WHIRL_KNOCKBACK := 14.0
 
-# Weapons, in switch order. Ids are theme-agnostic; the HUD shows the display names.
+# Weapon slots, in switch order. What sits in each slot comes from WeaponDefs (the loadout).
 const WEAPONS: Array[String] = ["gun", "melee"]
-const WEAPON_NAMES: Array[String] = ["Gun", "Melee"]
-const GUN_COOLDOWN := 0.25
-const MELEE_COOLDOWN := 0.5
-const MELEE_RANGE := 2.5
-const MELEE_DAMAGE := 25
-const MELEE_ARC_DEG := 50.0  # half-angle of the swing cone
 const THIRD_PERSON_OFFSET := Vector3(0.6, 0.4, 3.2)  # camera offset from the pivot
 const MIN_CAMERA_HEIGHT := 0.3
 
@@ -88,6 +72,8 @@ var weapon := 0
 var first_person := true
 var _attack_cd := 0.0
 var alt_cd: Array[float] = [0.0, 0.0]
+var gun_def: Dictionary
+var melee_def: Dictionary
 var bullet_scene: PackedScene = preload("res://scenes/bullet.tscn")
 
 @onready var pivot: Node3D = $CameraPivot
@@ -115,10 +101,12 @@ func _ready() -> void:
 	camera.fov = GameSettings.fov
 	_gun_base_pos = gun_model.position
 	_gun_base_rot = gun_model.rotation
+	gun_def = WeaponDefs.selected("gun")
+	melee_def = WeaponDefs.selected("melee")
 	_apply_theme_models()
 	viewmodel = preload("res://scripts/viewmodel.gd").new()
 	pivot.add_child(viewmodel)
-	viewmodel.setup(gun_model, melee_model, muzzle)
+	viewmodel.setup(gun_model, melee_model, muzzle, melee_def)
 	_apply_view()
 	set_mouse_captured(true)
 	# HUD is a sibling that readies after us; wait one frame before first update.
@@ -141,7 +129,8 @@ func _apply_theme_models() -> void:
 		_body_ap = body.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	for id in WEAPONS:
 		var holder: MeshInstance3D = gun_model if id == "gun" else melee_model
-		var wm := ThemeLoader.model("weapons/" + id)
+		var own := WeaponDefs.make_model(gun_def if id == "gun" else melee_def)
+		var wm := own if own != null else ThemeLoader.model("weapons/" + id)
 		if wm == null:
 			continue
 		holder.mesh = null
@@ -154,6 +143,10 @@ func _apply_theme_models() -> void:
 				if str(n) != ThemeLoader.resolve(ap, "idle"):
 					_play_if(ap, "idle"))
 			_play_if(ap, "idle")
+
+## The definition of the weapon currently in hand.
+func weapon_def() -> Dictionary:
+	return gun_def if WEAPONS[weapon] == "gun" else melee_def
 
 static func _play_if(ap: AnimationPlayer, anim: String) -> bool:
 	return ThemeLoader.play(ap, anim)
@@ -186,7 +179,7 @@ func _update_hud() -> void:
 	var hud := get_node_or_null("/root/Main/HUD")
 	if hud and hud.has_method("set_health"):
 		hud.set_health(health, invincible)
-		hud.set_weapon(WEAPON_NAMES[weapon])
+		hud.set_weapon(weapon_def()["name"])
 		if hud.has_method("set_dash"):
 			hud.set_dash(dash_charges, max_dash_charges, infinite_dashes)
 	health_changed.emit(health)
@@ -227,7 +220,7 @@ func set_weapon(index: int) -> void:
 	_weapon_anim(WEAPONS[weapon], "equip")
 	var hud := get_node_or_null("/root/Main/HUD")
 	if hud and hud.has_method("set_weapon"):
-		hud.set_weapon(WEAPON_NAMES[weapon])
+		hud.set_weapon(weapon_def()["name"])
 	weapon_changed.emit(WEAPONS[weapon])
 
 func set_first_person(value: bool) -> void:
@@ -282,17 +275,18 @@ func attack() -> void:
 	match WEAPONS[weapon]:
 		"gun":
 			shoot()
-			_attack_cd = GUN_COOLDOWN / attack_speed
+			_attack_cd = float(gun_def["cooldown"]) / attack_speed
 		"melee":
 			melee()
-			_attack_cd = MELEE_COOLDOWN / attack_speed
+			_attack_cd = float(melee_def["cooldown"]) / attack_speed
 
-## The current weapon's special move. False if it is still cooling down.
+## The current weapon's special move. False if it is still cooling down (or it has none).
 func alt_attack() -> bool:
-	if dead or _glory_left > 0.0 or alt_cd[weapon] > 0.0:
+	var d := weapon_def()
+	if dead or _glory_left > 0.0 or alt_cd[weapon] > 0.0 or d["special"] == "none":
 		return false
-	alt_cd[weapon] = ALT_COOLDOWNS[weapon] / attack_speed
-	if WEAPONS[weapon] == "gun":
+	alt_cd[weapon] = float(d["special_cooldown"]) / attack_speed
+	if d["special"] == "blast":
 		blast()
 	else:
 		whirlwind()
@@ -304,15 +298,15 @@ func blast() -> void:
 	var aim := (aim_point() - from).normalized()
 	var side := aim.cross(Vector3.UP).normalized()
 	var up := side.cross(aim)
-	for i in BLAST_PELLETS:
-		var offset := Vector2.ZERO if i == 0 else Vector2.from_angle(TAU * i / (BLAST_PELLETS - 1)) * BLAST_SPREAD * (1.0 if i % 2 else 0.55)
-		var bullet := bullet_scene.instantiate()
-		get_parent().add_child(bullet)
-		bullet.launch(from, aim + side * offset.x + up * offset.y, pivot.global_position)
-	var back := global_transform.basis.z * BLAST_RECOIL
+	var pellets := int(gun_def["special_pellets"])
+	var spread := deg_to_rad(float(gun_def["special_spread"]))
+	for i in pellets:
+		var offset := Vector2.ZERO if i == 0 else Vector2.from_angle(TAU * i / maxf(1.0, pellets - 1.0)) * spread * (1.0 if i % 2 else 0.55)
+		_fire_bullet(from, aim + side * offset.x + up * offset.y)
+	var back := global_transform.basis.z * float(gun_def["special_recoil"])
 	velocity.x += back.x
 	velocity.z += back.z
-	_attack_cd = GUN_COOLDOWN * 2.0 / attack_speed
+	_attack_cd = float(gun_def["cooldown"]) * 2.0 / attack_speed
 	_body_oneshot("shoot")
 	_weapon_anim("gun", "attack")
 	_muzzle_flash()
@@ -326,18 +320,19 @@ func blast() -> void:
 ## A full turn of the blade: hits everything around you and flings it back.
 func whirlwind() -> void:
 	var hits := 0
+	var reach := float(melee_def["special_range"])
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not (e is Node3D) or e.get("dead") == true:
 			continue
 		var to_enemy: Vector3 = e.global_position - global_position
-		if to_enemy.length() > WHIRL_RANGE:
+		if to_enemy.length() > reach:
 			continue
 		to_enemy.y = 0.0
-		e.take_damage(WHIRL_DAMAGE, "melee", to_enemy.normalized() * WHIRL_KNOCKBACK)
+		e.take_damage(int(melee_def["special_damage"]), "melee", to_enemy.normalized() * float(melee_def["special_knockback"]))
 		hits += 1
-	_attack_cd = MELEE_COOLDOWN / attack_speed
+	_attack_cd = float(melee_def["cooldown"]) / attack_speed
 	_body_oneshot("melee")
-	viewmodel.whirl(attack_speed, pivot)
+	viewmodel.whirl(attack_speed * _tempo(), pivot)
 	_ring_effect()
 	add_trauma(0.45)
 	_fov_kick = 10.0
@@ -346,6 +341,10 @@ func whirlwind() -> void:
 	if hits > 0:
 		add_trauma(0.3)
 		Juice.hitstop(get_tree(), 0.15, 0.1)
+
+## Swing animations are timed for a 0.5 s weapon; faster/slower weapons scale them.
+func _tempo() -> float:
+	return clampf(0.5 / float(melee_def["cooldown"]), 0.5, 3.0)
 
 ## Flat shockwave that shows the reach of the whirlwind.
 func _ring_effect() -> void:
@@ -364,7 +363,7 @@ func _ring_effect() -> void:
 	ring.global_position = global_position
 	ring.scale = Vector3(0.3, 0.15, 0.3)
 	var tween := ring.create_tween().set_parallel(true)
-	tween.tween_property(ring, "scale", Vector3(WHIRL_RANGE, 0.15, WHIRL_RANGE), 0.18)
+	tween.tween_property(ring, "scale", Vector3(float(melee_def["special_range"]), 0.15, float(melee_def["special_range"])), 0.18)
 	tween.tween_property(mat, "albedo_color:a", 0.0, 0.28)
 	tween.chain().tween_callback(ring.queue_free)
 
@@ -372,23 +371,23 @@ func _ring_effect() -> void:
 func melee() -> int:
 	var origin := pivot.global_position  # body-relative so it works in third person too
 	var forward := -camera.global_transform.basis.z
-	var min_dot := cos(deg_to_rad(MELEE_ARC_DEG))
+	var min_dot := cos(deg_to_rad(float(melee_def["arc_degrees"])))
 	var hits := 0
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not (e is Node3D) or e.get("dead") == true:
 			continue
 		var to_enemy: Vector3 = e.global_position - origin
-		if to_enemy.length() > MELEE_RANGE:
+		if to_enemy.length() > float(melee_def["range"]):
 			continue
 		if to_enemy.normalized().dot(forward) < min_dot:
 			continue
 		var push := to_enemy
 		push.y = 0.0
-		e.take_damage(MELEE_DAMAGE, "melee", push.normalized() * MELEE_KNOCKBACK)
+		e.take_damage(int(melee_def["damage"]), "melee", push.normalized() * float(melee_def["knockback"]))
 		hits += 1
 	_body_oneshot("melee")
 	if not _weapon_anim("melee", "attack"):
-		viewmodel.swing(attack_speed, pivot)  # no themed animation: built-in combo
+		viewmodel.swing(attack_speed * _tempo(), pivot)  # no themed animation: built-in combo
 	add_trauma(0.18)
 	Sfx.play(self, "swing", -2.0)
 	if hits > 0:
@@ -429,12 +428,29 @@ func shoot() -> void:
 	_weapon_anim("gun", "attack")
 	_muzzle_flash()
 	_gun_recoil()
-	add_trauma(0.12)
+	add_trauma(0.12 + 0.03 * minf(gun_def["pellets"], 8))
 	Sfx.play(self, "gun", -3.0)
-	var bullet := bullet_scene.instantiate()
-	get_parent().add_child(bullet)
 	var from := muzzle.global_position
-	bullet.launch(from, aim_point() - from, pivot.global_position)
+	var aim := aim_point() - from
+	var pellets := int(gun_def["pellets"])
+	var spread := deg_to_rad(float(gun_def["spread_degrees"]))
+	var side := aim.normalized().cross(Vector3.UP).normalized()
+	var up := side.cross(aim.normalized())
+	for i in pellets:
+		var offset := Vector2.from_angle(randf() * TAU) * randf() * spread if pellets > 1 else Vector2.ZERO
+		_fire_bullet(from, aim.normalized() + side * offset.x + up * offset.y)
+	if float(gun_def["recoil"]) > 0.0:
+		var back := global_transform.basis.z * float(gun_def["recoil"])
+		velocity.x += back.x
+		velocity.z += back.z
+
+func _fire_bullet(from: Vector3, dir: Vector3) -> void:
+	var bullet := bullet_scene.instantiate()
+	bullet.damage = int(gun_def["damage"])
+	bullet.speed = float(gun_def["speed"])
+	bullet.tint = gun_def["color"]
+	get_parent().add_child(bullet)
+	bullet.launch(from, dir, pivot.global_position)
 
 ## What the crosshair is on (or a far point along it). Shots leave the muzzle but converge here.
 func aim_point() -> Vector3:
@@ -450,11 +466,13 @@ func aim_point() -> Vector3:
 
 func _physics_process(delta: float) -> void:
 	_attack_cd = maxf(0.0, _attack_cd - delta)
+	if mouse_captured and not dead and WEAPONS[weapon] == "gun" and gun_def["auto_fire"] and Input.is_action_pressed("shoot"):
+		attack()
 	for i in alt_cd.size():
 		alt_cd[i] = maxf(0.0, alt_cd[i] - delta)
 	var hud := get_node_or_null("/root/Main/HUD")
 	if hud and hud.has_method("set_alt"):
-		hud.set_alt(ALT_NAMES[weapon], alt_cd[weapon])
+		hud.set_alt("" if weapon_def()["special"] == "none" else str(weapon_def()["special"]).capitalize(), alt_cd[weapon])
 	_glory_left = maxf(0.0, _glory_left - delta)
 	_update_glory_prompt()
 	if not is_on_floor():

@@ -860,10 +860,10 @@ func test_weapons_and_melee() -> void:
 	await seconds(0.5)
 	var p = m.get_node("Player")
 	var label: Label = m.get_node("HUD/WeaponLabel")
-	check(p.weapon == 0 and label.text == "Weapon: Gun", "starts on gun")
+	check(p.weapon == 0 and label.text == "Weapon: Pistol", "starts on gun")
 	press("weapon_2")
 	await frames(2)
-	check(p.weapon == 1 and label.text == "Weapon: Melee", "key 2 switches to melee + HUD")
+	check(p.weapon == 1 and label.text == "Weapon: Sword", "key 2 switches to melee + HUD")
 	check(p.melee_model.visible and not p.gun_model.visible, "melee viewmodel shown")
 	press("weapon_1")
 	await frames(2)
@@ -914,7 +914,7 @@ func test_weapons_and_melee() -> void:
 	await frames(2)
 
 func Player_MELEE() -> int:
-	return load("res://scripts/player.gd").MELEE_DAMAGE
+	return int(WeaponDefs.get_def("sword")["damage"])
 
 func test_view_toggle() -> void:
 	print("[view toggle]")

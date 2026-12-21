@@ -2,7 +2,7 @@ extends Area3D
 ## Fast tracer round. Hits are found by sweeping a ray along each step, so nothing is skipped
 ## at high speed. The streak grows out of the muzzle instead of popping in behind it.
 
-const SPEED := 170.0
+const DEFAULT_SPEED := 170.0
 const DAMAGE := 10
 const LIFETIME := 3.0
 const TRACER_LENGTH := 3.0
@@ -10,6 +10,8 @@ const TRAIL_TIME := 0.09
 
 var direction := Vector3.FORWARD
 var damage := DAMAGE
+var speed := DEFAULT_SPEED
+var tint := Color(1.0, 0.85, 0.4)
 var _travelled := 0.0
 var _sweep_from := Vector3.ZERO
 var _muzzle_pos := Vector3.ZERO
@@ -21,6 +23,11 @@ func _ready() -> void:
 	add_to_group("bullets")
 	monitoring = false  # the ray sweep below does all hit detection
 	get_tree().create_timer(LIFETIME).timeout.connect(queue_free)
+	if tint != Color(1.0, 0.85, 0.4):
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = tint
+		mesh.material_override = mat
 
 ## `from` is the muzzle. `sweep_origin` is the shooter's eye: the first sweep starts there so an
 ## enemy closer than the muzzle is still hit.
@@ -36,13 +43,13 @@ func launch(from: Vector3, dir: Vector3, sweep_origin: Vector3 = Vector3.INF) ->
 func _physics_process(delta: float) -> void:
 	if _done:
 		return
-	var next := global_position + direction * SPEED * delta
+	var next := global_position + direction * speed * delta
 	# Eye -> muzzle once (point-blank targets), then along the true flight path.
 	if _sweep_from != global_position and _hit_between(_sweep_from, global_position):
 		return
 	if _hit_between(global_position, next):
 		return
-	_travelled += SPEED * delta
+	_travelled += speed * delta
 	global_position = next
 	_sweep_from = next
 	_update_tracer()

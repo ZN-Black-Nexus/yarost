@@ -4,7 +4,8 @@ extends MeshInstance3D
 const SWEEP_TIME := 0.18
 const FADE_TIME := 0.1
 const HILT := Vector3(0, 0, -0.2)  # holder space: blades point along -Z
-const TIP := Vector3(0, 0, -0.8)
+
+var tip := Vector3(0, 0, -0.8)
 
 var blade: Node3D
 var time_scale := 1.0
@@ -37,7 +38,7 @@ func _sample() -> void:
 	while p != get_parent() and p != null:
 		t = p.transform * t
 		p = p.get_parent() as Node3D
-	_points.append([t * HILT, t * TIP, _age])
+	_points.append([t * HILT, t * tip, _age])
 
 func _rebuild() -> void:
 	_im.clear_surfaces()

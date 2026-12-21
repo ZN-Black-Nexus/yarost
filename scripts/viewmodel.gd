@@ -9,11 +9,29 @@ const BladeTrail := preload("res://scripts/blade_trail.gd")
 ## Sword held up and ready.
 const MELEE_REST := [Vector3(0.24, -0.27, -0.48), Vector3(52, 14, -12)]
 ## Each swing: wind-up, mid (forces the arc through the middle of the screen), end.
-const COMBO := [
+const COMBOS := {"combo": [
 	[[Vector3(0.40, -0.04, -0.46), Vector3(68, -45, -55)], [Vector3(0.06, -0.21, -0.64), Vector3(30, 8, -70)], [Vector3(-0.26, -0.34, -0.50), Vector3(-12, 70, -75)]],
 	[[Vector3(-0.24, -0.08, -0.46), Vector3(55, 62, 55)], [Vector3(0.04, -0.22, -0.64), Vector3(30, -8, 75)], [Vector3(0.42, -0.32, -0.50), Vector3(-10, -62, 80)]],
 	[[Vector3(0.14, 0.02, -0.40), Vector3(118, 4, -6)], [Vector3(0.08, -0.10, -0.62), Vector3(35, 4, -4)], [Vector3(0.04, -0.40, -0.62), Vector3(-48, 4, 0)]],
-]
+	],
+	# Short quick thrusts, one hand, alternating sides.
+	"stab": [
+		[[Vector3(0.22, -0.24, -0.30), Vector3(12, 8, -16)], [Vector3(0.16, -0.23, -0.54), Vector3(6, 6, -12)], [Vector3(0.10, -0.22, -0.80), Vector3(2, 4, -8)]],
+		[[Vector3(0.10, -0.30, -0.32), Vector3(-6, -6, 18)], [Vector3(0.12, -0.26, -0.56), Vector3(-2, -2, 14)], [Vector3(0.14, -0.20, -0.82), Vector3(0, 2, 8)]],
+		[[Vector3(0.30, -0.12, -0.34), Vector3(34, 10, -22)], [Vector3(0.18, -0.20, -0.56), Vector3(14, 6, -14)], [Vector3(0.08, -0.30, -0.78), Vector3(-6, 4, -6)]],
+	],
+	# Huge horizontal sweeps, alternating direction.
+	"wide": [
+		[[Vector3(0.55, -0.12, -0.36), Vector3(24, -85, -80)], [Vector3(0.05, -0.24, -0.66), Vector3(24, 0, -88)], [Vector3(-0.50, -0.20, -0.40), Vector3(26, 85, -96)]],
+		[[Vector3(-0.50, -0.20, -0.40), Vector3(26, 85, 96)], [Vector3(0.05, -0.24, -0.66), Vector3(24, 0, 88)], [Vector3(0.55, -0.12, -0.36), Vector3(24, -85, 80)]],
+	],
+	# Heavy slams from above.
+	"overhead": [
+		[[Vector3(0.14, 0.04, -0.38), Vector3(122, 4, -6)], [Vector3(0.08, -0.10, -0.62), Vector3(38, 4, -4)], [Vector3(0.04, -0.42, -0.66), Vector3(-52, 4, 0)]],
+		[[Vector3(0.30, 0.02, -0.40), Vector3(116, -24, -30)], [Vector3(0.12, -0.12, -0.62), Vector3(36, -10, -16)], [Vector3(-0.04, -0.42, -0.66), Vector3(-50, 18, 14)]],
+	],
+}
+const RESTING_LEFT := {"point": Vector3(-0.2, -0.36, -0.36), "fingers": Vector3(0.3, -0.3, -1.0), "thumb": Vector3(0.0, 1.0, 0.2)}
 const COMBO_RESET := 0.9  # seconds without swinging before the combo starts over
 # Grips, in weapon-holder space (see fp_arms.gd).
 const GRIPS := {
@@ -28,6 +46,8 @@ const GRIPS := {
 }
 
 var arms: Node3D
+var combos: Array = []
+var _def := {}
 var combo_step := -1
 ## When set, overrides the left hand's grip (already in camera space), e.g. to grab an enemy.
 var left_override := {}
@@ -41,8 +61,10 @@ var _tilt := Vector3.ZERO
 var _look := Vector2.ZERO
 
 ## Takes over the existing weapon holders (children of `pivot`) so they sway with the arms.
-func setup(gun: Node3D, melee: Node3D, muzzle: Node3D) -> void:
+func setup(gun: Node3D, melee: Node3D, muzzle: Node3D, melee_def: Dictionary = {}) -> void:
 	name = "ViewRig"
+	_def = melee_def
+	combos = COMBOS.get(str(melee_def.get("style", "combo")), COMBOS["combo"])
 	_gun = gun
 	_melee = melee
 	for n in [gun, melee, muzzle]:
@@ -87,7 +109,17 @@ func _update_arms(weapon_id: String) -> void:
 		return
 	var grips: Dictionary = GRIPS.get(weapon_id, GRIPS["gun"])
 	arms.reach("r", grip_on(holder, grips["r"]))
-	arms.reach("l", left_override if not left_override.is_empty() else grip_on(holder, grips["l"]))
+	var left := left_override
+	if left.is_empty():
+		if weapon_id == "melee" and not bool(_def.get("two_handed", true)):
+			left = RESTING_LEFT  # one-handed weapon: the other hand hangs ready
+		elif weapon_id == "melee":
+			var g: Array = (grips["l"] as Array).duplicate()
+			g[0] = Vector3(0, 0, float(_def.get("off_hand", 0.09)))
+			left = grip_on(holder, g)
+		else:
+			left = grip_on(holder, grips["l"])
+	arms.reach("l", left)
 
 static func grip_on(holder: Node3D, g: Array) -> Dictionary:
 	var t := holder.transform
@@ -106,9 +138,9 @@ func _to(tween: Tween, node: Node3D, key: Array, time: float, trans: int = Tween
 
 ## The next swing of the three-hit combo. `speed` shortens it on fast difficulties.
 func swing(speed: float, trail_parent: Node3D) -> void:
-	combo_step = (combo_step + 1) % COMBO.size() if _combo_left > 0.0 else 0
+	combo_step = (combo_step + 1) % combos.size() if _combo_left > 0.0 else 0
 	_combo_left = COMBO_RESET
-	var keys: Array = COMBO[combo_step]
+	var keys: Array = combos[combo_step]
 	if _swing and _swing.is_valid():
 		_swing.kill()
 	_swing = create_tween()
@@ -162,4 +194,5 @@ func _start_trail(speed: float, parent: Node3D) -> void:
 	trail.name = "SlashArc"
 	trail.blade = _melee
 	trail.time_scale = speed
+	trail.tip = Vector3(0, 0, -float(_def.get("length", 0.8)))
 	parent.add_child(trail)
