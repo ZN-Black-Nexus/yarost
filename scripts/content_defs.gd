@@ -45,7 +45,7 @@ const SCHEMA := {
 		"sun_angle": ["light", V, null], "ambient_color": ["light", C, null],
 		"ambient_energy": ["light", N, null, 0.0, 8.0], "fog_color": ["light", C, null],
 		"fog_density": ["light", N, null, 0.0, 0.5],
-		"wall_height": ["walls", N, 6.0, 0.0, 60.0], "wall_color": ["walls", C, Color(0.18, 0.16, 0.2)],
+		"height": ["walls", N, 6.0, 0.0, 60.0], "color": ["walls", C, Color(0.18, 0.16, 0.2)],
 		"boxes": ["geometry", A, []], "pads": ["geometry", A, []], "model": ["geometry", S, ""],
 		"player_spawn": ["geometry", V, Vector3.ZERO], "gravity": ["geometry", N, 1.0, 0.2, 3.0],
 	},
@@ -55,6 +55,7 @@ const FILE_KEYS := ["model", "floor_texture", "sky_image"]
 
 static var _cache := {}
 static var _generation := -1
+static var _tinted := {}
 
 static func all(kind: String) -> Dictionary:
 	var gen := ModRegistry.current_generation()
@@ -176,6 +177,10 @@ static func tint(root: Node, color: Variant) -> void:
 			continue
 		for s in mi.mesh.get_surface_count():
 			var mat: Material = mi.get_active_material(s)
-			var copy: StandardMaterial3D = mat.duplicate() if mat is StandardMaterial3D else StandardMaterial3D.new()
-			copy.albedo_color = color
-			mi.set_surface_override_material(s, copy)
+			# Cached: copies freed along with their model upset the renderer.
+			var key := [mat.get_rid() if mat else RID(), color]
+			if not _tinted.has(key):
+				var copy: StandardMaterial3D = mat.duplicate() if mat is StandardMaterial3D else StandardMaterial3D.new()
+				copy.albedo_color = color
+				_tinted[key] = copy
+			mi.set_surface_override_material(s, _tinted[key])

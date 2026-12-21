@@ -26,15 +26,15 @@ static func apply(world: Node3D, d: Dictionary) -> void:
 	world.add_child(arena)
 	var size: float = d["size"]
 	_floor(world, arena, d, size)
-	var h: float = d["wall_height"]
+	var h: float = d["height"]
 	if h > 0.0:
 		for side in [Vector3(0, 0, -1), Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(1, 0, 0)]:
 			var along_x: bool = side.x == 0.0
 			_box(arena, side * (size * 0.5 + 0.5) + Vector3(0, h * 0.5, 0),
-				Vector3(size + 2.0, h, 1.0) if along_x else Vector3(1.0, h, size + 2.0), d["wall_color"])
+				Vector3(size + 2.0, h, 1.0) if along_x else Vector3(1.0, h, size + 2.0), d["color"])
 	var solids: Array[AABB] = []
 	for box in d["boxes"]:
-		var color: Color = box[2] if box.size() > 2 and box[2] is Color else d["wall_color"]
+		var color: Color = box[2] if box.size() > 2 and box[2] is Color else d["color"]
 		_box(arena, box[0], (box[1] as Vector3).abs(), color)
 		var extent: Vector3 = (box[1] as Vector3).abs()
 		solids.append(AABB(box[0] - extent * 0.5, extent))
@@ -132,4 +132,4 @@ static func _pad(arena: Node3D, at: Vector3, strength: float) -> void:
 		if body is CharacterBody3D:
 			body.velocity.y = strength
 			Sfx.play(body, "dash", -4.0))
-	arena.add_child(area)
+	arena.add_child(area, true)

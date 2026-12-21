@@ -15,6 +15,9 @@ var is_open := false
 
 func _ready() -> void:
 	hide()
+	root_ui.theme = UiStyle.theme()
+	UiStyle.heading($Center/VBox/Title, 56, UiStyle.ACCENT)
+	$Controls.add_theme_color_override("font_color", UiStyle.DIM)
 	resume_button.pressed.connect(resume)
 	options_button.pressed.connect(options_panel.open)
 	restart_button.pressed.connect(restart)

@@ -1,6 +1,5 @@
 extends Control
-## Main-menu only: what mods are installed, what is wrong with them, on/off, and which weapons to
-## bring. Deliberately not reachable during play, so content never changes mid-game.
+## Main-menu only: what mods are installed, what is wrong with them, on/off. Deliberately not reachable during play, so content never changes mid-game.
 
 signal closed
 signal changed  # themes or weapons available may have changed
@@ -12,17 +11,14 @@ var theme_button: Button
 var folder_button: Button
 var reload_button: Button
 var back_button: Button
-var loadout_options := {}  # slot -> OptionButton
 
 func _ready() -> void:
 	hide()
 	_build()
 
 func _build() -> void:
-	var bg := ColorRect.new()
-	bg.color = Color(0.07, 0.04, 0.06, 1)
-	bg.set_anchors_preset(PRESET_FULL_RECT)
-	add_child(bg)
+	theme = UiStyle.theme()
+	add_child(UiStyle.backdrop())
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(PRESET_FULL_RECT)
 	for side in ["left", "right", "top", "bottom"]:
@@ -33,7 +29,7 @@ func _build() -> void:
 	margin.add_child(root)
 	var title := Label.new()
 	title.text = "MODS"
-	title.add_theme_font_size_override("font_size", 40)
+	UiStyle.heading(title, 44, UiStyle.ACCENT)
 	root.add_child(title)
 
 	var columns := HBoxContainer.new()
@@ -52,19 +48,6 @@ func _build() -> void:
 	details.size_flags_horizontal = SIZE_EXPAND_FILL
 	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	scroll.add_child(details)
-
-	var loadout := HBoxContainer.new()
-	loadout.add_theme_constant_override("separation", 12)
-	root.add_child(loadout)
-	for slot in ["melee", "gun"]:
-		var label := Label.new()
-		label.text = "Melee weapon" if slot == "melee" else "Ranged weapon"
-		loadout.add_child(label)
-		var option := OptionButton.new()
-		option.custom_minimum_size = Vector2(240, 0)
-		option.item_selected.connect(_on_loadout.bind(slot))
-		loadout.add_child(option)
-		loadout_options[slot] = option
 
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 12)
@@ -111,7 +94,6 @@ func refresh(rescan: bool = false) -> void:
 			list.select(list.item_count - 1)
 	if list.item_count > 0 and list.get_selected_items().is_empty():
 		list.select(0)
-	_fill_loadout()
 	_show_details()
 	changed.emit()
 
@@ -145,6 +127,9 @@ func _show_details() -> void:
 		contains.append("theme")
 	for w in m["weapons"]:
 		contains.append("%s weapon: %s" % ["melee" if w["slot"] == "melee" else "ranged", w["name"]])
+	for kind in m["content"]:
+		for d in m["content"][kind]:
+			contains.append("%s: %s" % [kind.trim_suffix("s"), d["name"]])
 	if not contains.is_empty():
 		lines.append("\nContains: " + ", ".join(contains))
 	if not m["problems"].is_empty():
@@ -152,21 +137,6 @@ func _show_details() -> void:
 		for p in m["problems"]:
 			lines.append("  - " + str(p))
 	details.text = "\n".join(lines)
-
-func _fill_loadout() -> void:
-	for slot in loadout_options:
-		var option: OptionButton = loadout_options[slot]
-		option.clear()
-		var current: String = WeaponDefs.selected(slot).get("id", "")
-		for id in WeaponDefs.ids_for_slot(slot):
-			option.add_item(str(WeaponDefs.get_def(id)["name"]))
-			option.set_item_metadata(option.item_count - 1, id)
-			if id == current:
-				option.select(option.item_count - 1)
-
-func _on_loadout(index: int, slot: String) -> void:
-	GameSettings.loadout[slot] = loadout_options[slot].get_item_metadata(index)
-	GameSettings.save_settings()
 
 func _toggle() -> void:
 	var m := selected_mod()

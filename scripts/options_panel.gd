@@ -13,6 +13,7 @@ signal changed
 @onready var back_button: Button = $Center/Panel/VBox/BackButton
 
 func _ready() -> void:
+	theme = UiStyle.theme()
 	sens_slider.value_changed.connect(_on_sens)
 	fov_slider.value_changed.connect(_on_fov)
 	sfx_slider.value_changed.connect(_on_sfx)

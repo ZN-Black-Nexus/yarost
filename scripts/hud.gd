@@ -16,12 +16,22 @@ signal menu_requested
 @onready var menu_button: Button = $GameOver/VBox/MenuButton
 
 func _ready() -> void:
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0, 0, 0, 0.65)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = UiStyle.ACCENT
+	$HealthBar.add_theme_stylebox_override("background", back)
+	$HealthBar.add_theme_stylebox_override("fill", fill)
+	game_over.theme = UiStyle.theme()
+	UiStyle.heading($GameOver/VBox/Title, 64, UiStyle.ACCENT)
 	game_over.visible = false
 	glory_prompt.visible = false
 	restart_button.pressed.connect(func(): restart_requested.emit())
 	menu_button.pressed.connect(func(): menu_requested.emit())
 
-func set_health(value: int, unlimited: bool = false) -> void:
+func set_health(value: int, unlimited: bool = false, maximum: int = 100) -> void:
+	$HealthBar.max_value = maximum
+	$HealthBar.value = maximum if unlimited else value
 	health_label.text = "Health: ∞" if unlimited else "Health: %d" % value
 
 func set_weapon(weapon_name: String) -> void:

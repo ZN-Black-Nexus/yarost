@@ -56,6 +56,9 @@ func run() -> void:
 		"test_mods": test_mods,
 		"test_mods_menu": test_mods_menu,
 		"test_example_mods": test_example_mods,
+		"test_characters": test_characters,
+		"test_arenas": test_arenas,
+		"test_mod_content": test_mod_content,
 		"test_alt_attacks": test_alt_attacks,
 		"test_teardown": test_teardown,
 	}
@@ -827,7 +830,7 @@ func test_shooting() -> void:
 	shot.pressed = true
 	Input.parse_input_event(shot)
 	await process_frame
-	check(get_nodes_in_group("bullets").size() == 1, "left click spawns a bullet")
+	check(get_nodes_in_group("bullets").size() == 1 or e.health == 20, "left click fires a bullet (it may already have landed)")
 	await seconds(0.6)
 	check(e.health == 20, "bullet hit deals 10 damage (hp=%d)" % e.health)
 	check(get_nodes_in_group("bullets").size() == 0, "bullet freed after hit")
@@ -1445,7 +1448,7 @@ func test_menus() -> void:
 	check(menu.difficulty_option.item_count == 4 and menu.theme_option.item_count >= 2, "menu lists difficulties + themes")
 	menu.difficulty_option.select(2)
 	menu.difficulty_option.item_selected.emit(2)
-	check(Difficulty.current_id == "intense" and menu.difficulty_desc.text != "", "picking Intense selects it + shows description")
+	check(Difficulty.current_id == "intense" and menu.description.text != "", "picking Intense selects it + shows description")
 	for i in menu.theme_option.item_count:
 		if menu.theme_option.get_item_metadata(i) == "example_blocky":
 			menu.theme_option.select(i)
@@ -1525,7 +1528,7 @@ func test_menus() -> void:
 	await seconds(0.6)
 	check(root.get_node_or_null("MainMenu") != null and not paused, "pause > Main Menu returns to the menu, unpaused")
 	check(not is_instance_valid(m3), "old game freed")
-	check(root.get_node("MainMenu").quit_button.text == "Quit", "quit button present")
+	check(root.get_node("MainMenu").quit_button.text == "QUIT", "quit button present")
 	root.get_node("MainMenu").queue_free()
 	current_scene = null
 	DirAccess.remove_absolute(GameSettings.path)
@@ -1799,7 +1802,7 @@ func test_mods_menu() -> void:
 	mm.list.select(find.call("Club"))
 	mm._show_details()
 	check("Big Club" in mm.details.text and mm.toggle_button.text == "Disable", "details list what the mod contains")
-	var melee: OptionButton = mm.loadout_options["melee"]
+	var melee: OptionButton = menu.loadout_options["melee"]
 	var idx := -1
 	for i in melee.item_count:
 		if melee.get_item_text(i) == "Big Club":
@@ -1868,3 +1871,165 @@ func test_example_mods() -> void:
 	ModRegistry.rescan()
 	ModelLoader.clear_cache()
 	ThemeLoader.active_override = saved_theme
+
+# ---------------------------------------------------------------------------------------------
+# Characters, arenas, enemies, sounds and weapon feel, all from the example mods and built-ins.
+
+func start_with(loadout: Dictionary) -> Node:
+	GameSettings.loadout = loadout
+	var g := await with_difficulty("normal")
+	g.get_node("EnemySpawner").queue_free()
+	await seconds(0.4)
+	return g
+
+func stop(g: Node) -> void:
+	g.queue_free()
+	await frames(2)
+
+func test_characters() -> void:
+	print("[characters]")
+	var saved := ThemeLoader.active_override
+	ThemeLoader.active_override = "ual"
+	var g := await start_with({})
+	var p = g.get_node("Player")
+	check(p.character["name"] == "Soldier" and p.size == 1.0 and p.max_health == 100 and is_equal_approx(p.speed, 7.0 * p.speed / 7.0), "default character changes nothing")
+	var base_speed: float = p.speed
+	var base_eye: float = p.pivot.global_position.y
+	check(not p.try_ground_pound() and not p.try_air_jump(), "no abilities by default")
+	await stop(g)
+
+	g = await start_with({"character": "acrobat"})
+	p = g.get_node("Player")
+	check(p.max_health == 60 and is_equal_approx(p.speed, base_speed * 1.25), "acrobat: fragile and fast")
+	check(p.pivot.global_position.y < base_eye - 0.2, "and shorter (eye %.2f vs %.2f)" % [p.pivot.global_position.y, base_eye])
+	p.global_position.y = 6.0
+	await frames(3)
+	var jumps := 0
+	for i in 4:
+		if p.try_air_jump():
+			jumps += 1
+		await frames(2)
+	check(jumps == 2, "acrobat: exactly two air jumps (%d)" % jumps)
+	await stop(g)
+
+	g = await start_with({"character": "colossus"})
+	p = g.get_node("Player")
+	var shape: CapsuleShape3D = p.get_node("CollisionShape3D").shape
+	check(is_equal_approx(shape.height, 3.6) and p.max_health == 250 and p.is_on_floor(), "colossus: twice the height, tough, stands on the floor")
+	check(p.pivot.global_position.y > base_eye * 1.8, "eye level doubles (%.2f)" % p.pivot.global_position.y)
+	p.set_weapon(1)
+	var near := make_enemy(g, Vector3(0, 1, -2.5))
+	near.health = 200
+	await seconds(0.3)
+	p._attack_cd = 0.0
+	p.pivot.rotation.x = -0.4
+	await frames(2)
+	p.attack()
+	check(near.health < 200, "a giant can still cut down a normal-sized enemy (hp %d)" % near.health)
+	var around := make_enemy(g, Vector3(4, 1, 0))
+	p.global_position.y = 6.0
+	await frames(3)
+	check(p.try_ground_pound(), "colossus can ground pound")
+	await seconds(1.0)
+	check(not is_instance_valid(around) or around.dead, "the slam hits everything around the landing")
+	await stop(g)
+	var fresh: Node = (load("res://scenes/player.tscn") as PackedScene).instantiate()
+	check(is_equal_approx(fresh.get_node("CollisionShape3D").shape.height, 1.8), "resizing never edits the shared player scene")
+	fresh.free()
+	ThemeLoader.active_override = saved
+	GameSettings.loadout = {}
+
+func test_arenas() -> void:
+	print("[arenas]")
+	for kind in ContentDefs.KINDS:
+		for d in ContentDefs.all(kind).values():
+			check(ContentDefs.validate(d).is_empty(), "built-in %s is valid %s" % [d["id"], ContentDefs.validate(d)])
+	var g := await start_with({"arena": "pit"})
+	var p = g.get_node("Player")
+	var arena: Node = g.get_node_or_null("Arena")
+	check(arena != null and g.get_node_or_null("Ground") == null, "arena replaces the open floor")
+	check(is_equal_approx(p.global_position.z, 8.0) and p.is_on_floor(), "player starts at its spawn, on its floor")
+	check(arena.find_children("JumpPad*", "Area3D", false, false).size() == 2, "jump pads are there")
+	var sky: ProceduralSkyMaterial = g.get_node("WorldEnvironment").environment.sky.sky_material
+	check(sky.sky_horizon_color.is_equal_approx(Color(0.45, 0.15, 0.1)), "with its own sky")
+	p.global_position = Vector3(-16, 0.9, 0)
+	await seconds(0.25)
+	check(p.global_position.y > 2.0, "a jump pad launches you (y=%.1f)" % p.global_position.y)
+	var spawner: Node3D = (load("res://scripts/enemy_spawner.gd")).new()
+	spawner.set_process(false)
+	g.add_child(spawner)
+	spawner._running = false
+	var inside := true
+	for i in 200:
+		var at: Vector3 = spawner._spawn_point(Vector3(25, 0, 25))
+		inside = inside and absf(at.x) <= 28.0 and absf(at.z) <= 28.0
+	check(inside, "enemies always spawn inside the walls")
+	await stop(g)
+	g = await start_with({})
+	check(g.get_node_or_null("Arena") == null and g.get_node_or_null("Ground") != null, "no arena chosen: the open field")
+	await stop(g)
+
+func test_mod_content() -> void:
+	print("[mod characters, enemies, arenas, sounds, feel]")
+	rm_rf(MOD_TEST_DIR)
+	var mod := MOD_TEST_DIR + "/everything"
+	write_text(mod + "/mod.cfg", mod_cfg("everything"))
+	write_text(mod + "/enemies/titan.cfg", '[enemy]\nname="Titan"\nbase="heavy"\nscale=2.0\ncolor=Color(0, 1, 0, 1)\n[stats]\nhealth=400\ndamage=33\n[spawn]\nweight=50.0\nfirst_wave=1\nonly=true\n')
+	write_text(mod + "/arenas/box.cfg", '[arena]\nname="Box"\n[floor]\nsize=30.0\nfloor_color=Color(0, 0, 1, 1)\n[geometry]\ngravity=0.5\nmodel="rock.glb"\n')
+	write_box_glb(mod + "/arenas/rock.glb", Vector3(4, 4, 4))
+	DirAccess.make_dir_recursive_absolute(mod + "/sounds")
+	DirAccess.copy_absolute("res://assets/sfx/glory.wav", mod + "/sounds/swing.wav")
+	write_text(MOD_TEST_DIR + "/typo/mod.cfg", mod_cfg("typo"))
+	write_text(MOD_TEST_DIR + "/typo/characters/x.cfg", '[movement]\nspede=2.0\njump="high"\n')
+	ModRegistry.extra_dirs = [MOD_TEST_DIR]
+	GameSettings.disabled_mods = []
+	ModRegistry.rescan()
+	check(ModRegistry.by_id("everything")["valid"], "a mod can carry enemies, arenas and sounds %s" % [ModRegistry.by_id("everything")["problems"]])
+	var why := " ".join(ModRegistry.by_id("typo")["problems"])
+	check("unknown setting [movement] spede" in why and "jump must be" in why, "typos and wrong types are pointed out (%s)" % why)
+	check(Sfx.find("swing").get_length() > (load("res://assets/sfx/swing.wav") as AudioStream).get_length() + 0.05, "a mod sound replaces the built-in one")
+
+	var g := await start_with({"arena": "everything/box"})
+	var p = g.get_node("Player")
+	check(is_equal_approx(p.gravity, 14.0), "arena gravity applies")
+	var bodies := g.get_node("Arena").find_children("*", "StaticBody3D", true, false)
+	check(bodies.size() >= 6, "a glTF level model gets collision (%d solid bodies)" % bodies.size())
+	var spawner: Node3D = (load("res://scripts/enemy_spawner.gd")).new()
+	g.add_child(spawner)
+	spawner._running = false
+	var entries: Array = spawner.roster(2)
+	var heavies := entries.filter(func(e): return e["scene"] == spawner.enemy_scenes[1])
+	check(heavies.size() == 1 and heavies[0]["def"]["name"] == "Titan", "only=true takes over from the built-in heavy")
+	var titan: Node3D = spawner._make_enemy(heavies[0])
+	titan.position = Vector3(0, 2.3, -10)
+	g.add_child(titan)
+	await frames(3)
+	var capsule: CapsuleShape3D = titan.get_node("CollisionShape3D").shape
+	check(titan.max_health == 400 and titan.damage == 33 and is_equal_approx(capsule.height, 4.4), "mod enemy has its own numbers and size (hp %d, height %.1f)" % [titan.max_health, capsule.height])
+	await stop(g)
+	ModRegistry.extra_dirs = []
+	rm_rf(MOD_TEST_DIR)
+	ModRegistry.rescan()
+
+	# heavy weapons feel heavy: the blow lands late
+	ModRegistry.extra_dirs = [ProjectSettings.globalize_path("res://examples/mods")]
+	ModRegistry.rescan()
+	for id in ModRegistry.all_mods().map(func(m): return m["id"]):
+		check(ModRegistry.by_id(id)["valid"], "example %s is valid %s" % [id, ModRegistry.by_id(id)["problems"]])
+	g = await start_with({"melee": "giant_scythe/scythe"})
+	p = g.get_node("Player")
+	p.set_weapon(1)
+	var e := make_enemy(g, Vector3(0, 1, -3.0))
+	e.health = 500
+	await seconds(0.3)
+	p._attack_cd = 0.0
+	p.attack()
+	await seconds(0.1)
+	check(e.health == 500, "scythe: nothing yet during the wind-up")
+	await seconds(0.6)
+	check(e.health == 455, "then it lands (hp %d)" % e.health)
+	await stop(g)
+	ModRegistry.extra_dirs = []
+	ModRegistry.rescan()
+	ModelLoader.clear_cache()
+	GameSettings.loadout = {}

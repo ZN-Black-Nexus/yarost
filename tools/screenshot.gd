@@ -19,6 +19,10 @@ func run():
 			ModRegistry.extra_dirs = [ProjectSettings.globalize_path("res://examples/mods")]
 			sc.mods_menu.refresh(true)
 			await process_frame
+		if OS.get_environment("SHOT_MODMENU") == "" and OS.get_environment("SHOT_MODS") == "1":
+			ModRegistry.extra_dirs = [ProjectSettings.globalize_path("res://examples/mods")]
+			ModRegistry.rescan()
+			sc._fill_all()
 		if OS.get_environment("SHOT_OPTIONS") == "1":
 			sc.options_panel.open()
 			await process_frame

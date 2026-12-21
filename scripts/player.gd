@@ -244,7 +244,7 @@ func set_mouse_captured(captured: bool) -> void:
 func _update_hud() -> void:
 	var hud := get_node_or_null("/root/Main/HUD")
 	if hud and hud.has_method("set_health"):
-		hud.set_health(health, invincible)
+		hud.set_health(health, invincible, max_health)
 		hud.set_weapon(weapon_def()["name"])
 		if hud.has_method("set_dash"):
 			hud.set_dash(dash_charges, max_dash_charges, infinite_dashes)
