@@ -10,7 +10,7 @@ The examples in `examples/mods/` are complete and small. Copy one.
 ## Installing
 
 Open **Mods & Loadout** on the main menu, press **Open mods folder**, drop the folder or zip in,
-press **Rescan**. Choose weapons at the bottom; **Use its theme** switches the look. A `mods`
+press **Rescan**. Choose arena, character and weapons on the main menu; **Use its theme** switches the look. A `mods`
 folder next to the game executable also works. Mods cannot be changed during play.
 
 Steam Workshop (planned) will deliver these same folders, so there is no second format.
@@ -36,7 +36,13 @@ giant_scythe/
     scythe.glb
   theme.cfg            ; optional: makes the mod a theme too
   enemies/basic.glb    ; optional theme models
+  characters/*.cfg     ; playable characters
+  enemies/*.cfg        ; new enemies
+  arenas/*.cfg         ; levels, with their own sky
+  sounds/*.wav|ogg     ; replace gun, swing, hit, kill, glory, dash, hurt, stagger
 ```
+
+A mod may contain any mix of these. Misspelled settings are reported in the Mods menu.
 
 ## Weapons
 
@@ -87,6 +93,121 @@ recoil=14.0            ; blast
 Model convention: the hand grip at the origin, the business end along **-Z** (or say otherwise
 with `blade_axis`). Units are metres.
 
+## Weapon feel
+
+```ini
+[feel]
+windup=3.2             ; 1 = normal. Above 1.2 the hit lands when the blade does, not instantly
+strike=1.9
+recovery=2.2
+shake=2.4              ; 0-4
+hitstop=2.6            ; 0-4
+pitch=0.55             ; sound pitch
+sound="my_swoosh"      ; a file in your sounds/ folder
+```
+
+## Characters
+
+```ini
+[character]
+name="Moonwalker"
+description="..."
+model="body.glb"       ; optional; with rig="humanoid" it needs no animations
+rig="humanoid"
+color=Color(0.8, 0.85, 0.95, 1)
+
+[body]
+height=1.0             ; 0.4-3 (2.0 = twice as tall)
+width=1.0
+
+[movement]             ; multipliers, 1 = normal
+speed=1.0
+jump=1.0
+gravity=0.5
+air_jumps=3
+dash_power=1.0
+dash_charges=-1        ; -1 = whatever the difficulty says
+
+[stats]
+health=1.0
+damage=1.0
+
+[abilities]
+wall_jump=false
+glide=true             ; hold jump while falling
+ground_pound=false     ; slide in mid-air
+pound_damage=30
+pound_radius=4.0
+regen=0.0              ; health per second
+lifesteal=0            ; health per melee kill
+```
+
+## Enemies
+
+```ini
+[enemy]
+name="Titan"
+base="heavy"           ; basic, heavy or crawler: hitbox, animations and defaults
+model="titan.glb"      ; optional
+rig="humanoid"
+scale=2.2
+color=Color(0.15, 0.45, 0.2, 1)
+
+[stats]                ; leave out to keep the base's numbers
+health=300
+speed=3.5
+damage=40
+attack_range=1.8
+attack_cooldown=1.4
+knockback_resist=0.0
+glory_chance=1.0
+
+[spawn]
+weight=0.25            ; how common (built-ins are 1)
+first_wave=3
+only=false             ; true: replaces the built-in enemy of the same base
+```
+
+## Arenas
+
+```ini
+[arena]
+name="Moon Base"
+
+[floor]
+size=90.0
+floor_color=Color(0.55, 0.55, 0.6, 1)
+floor_texture="floor.png"
+tile=5.0
+
+[sky]
+sky_image="sky.png"    ; 2:1 panorama, or two colours:
+sky_top_color=Color(0, 0, 0.01, 1)
+sky_horizon_color=Color(0.05, 0.07, 0.14, 1)
+
+[light]
+sun_color=Color(1, 1, 1, 1)
+sun_energy=1.6
+sun_angle=Vector3(-50, 30, 0)
+ambient_color=Color(0.4, 0.4, 0.5, 1)
+ambient_energy=0.8
+fog_color=Color(0.03, 0.03, 0.06, 1)
+fog_density=0.001
+
+[walls]
+height=4.0             ; 0 = no walls
+color=Color(0.3, 0.32, 0.38, 1)
+
+[geometry]
+gravity=0.45
+player_spawn=Vector3(0, 0, 0)
+boxes=[[Vector3(-10, 1.5, -10), Vector3(8, 3, 8)]]          ; [centre, size, colour?]
+pads=[[Vector3(6, 0, -8), 18.0]]                            ; jump pads: [position, strength]
+model="level.glb"      ; optional modelled level; its surfaces become solid
+```
+
+Enemies walk straight at the player and hop obstacles; they cannot path around mazes.
+
 ## Themes
 
 A theme changes the look. The easiest kind builds on a built-in one and only writes what differs:
@@ -127,7 +248,7 @@ Enemy type ids are generic: `basic`, `heavy`, `crawler`. A model is a `.glb`/`.g
 
 - **Origin at the feet**, facing **-Z** (Godot's forward). The game positions it inside the
   enemy's collision capsule and turns it toward the player.
-- Gameplay (health, speed, damage, hitbox) is **not** part of a theme. Size your model to the
+- A theme only changes looks (numbers go in `enemies/*.cfg`). Size your model to the
   hitbox: basic 0.8 x 1.8, heavy 1.1 x 2.2, crawler 0.8 x 0.9 (width x height, in units).
 - Include an `AnimationPlayer` anywhere under the root with these animations (exact names):
 
@@ -200,12 +321,10 @@ print(ThemeLoader.validate_theme("my_theme"))   # [] means no problems
 
 ## Current limits
 
-- No scripting: mods are data only.
-- Enemy health, speed and damage are not moddable yet, and mods cannot add new enemy types,
-  new special moves, new swing styles or custom sounds.
-- Custom levels (`level="level.tscn"`) work for built-in packs only, since `.tscn` files can carry
-  code.
-- Loadout has one melee and one ranged slot.
+- No scripting: mods are data only, so an ability, special move or swing style must be one the
+  game already has.
+- Difficulty presets, HUD, menus and music are not moddable yet.
+- The loadout has one melee and one ranged slot.
 
 ## First-person arms
 

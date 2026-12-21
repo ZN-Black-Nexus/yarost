@@ -19,6 +19,11 @@ static func apply(world: Node3D, d: Dictionary) -> void:
 		env["fog_enabled"] = true
 	if d["sky_image"] != "":
 		env["sky"] = ContentDefs.file_path(d, "sky_image")
+	# A fill light by default, so faces turned from the sun are not pitch black.
+	if not env.has("ambient_color"):
+		env["ambient_color"] = Color(0.45, 0.43, 0.5)
+	if not env.has("ambient_energy"):
+		env["ambient_energy"] = 0.8
 	ThemeLoader.apply_environment(world, env)
 
 	var arena := Node3D.new()
