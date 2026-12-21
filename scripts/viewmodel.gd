@@ -65,7 +65,7 @@ var _tilt := Vector3.ZERO
 var _look := Vector2.ZERO
 
 ## Takes over the existing weapon holders (children of `pivot`) so they sway with the arms.
-func setup(gun: Node3D, melee: Node3D, muzzle: Node3D, melee_def: Dictionary = {}) -> void:
+func setup(gun: Node3D, melee: Node3D, muzzle: Node3D, melee_def: Dictionary = {}, character: Dictionary = {}) -> void:
 	name = "ViewRig"
 	_def = melee_def
 	combos = COMBOS.get(str(melee_def.get("style", "combo")), COMBOS["combo"])
@@ -79,7 +79,7 @@ func setup(gun: Node3D, melee: Node3D, muzzle: Node3D, melee_def: Dictionary = {
 	arms = FpArms.new()
 	arms.name = "Arms"
 	add_child(arms)
-	if not arms.setup():
+	if not arms.setup(character):
 		arms.queue_free()
 		arms = null
 
@@ -148,13 +148,16 @@ func swing(speed: float, trail_parent: Node3D) -> void:
 	var keys: Array = combos[combo_step]
 	if _swing and _swing.is_valid():
 		_swing.kill()
+	var windup: float = _def.get("windup", 1.0)
+	var strike: float = _def.get("strike", 1.0)
+	var recovery: float = _def.get("recovery", 1.0)
 	_swing = create_tween()
-	_to(_swing, _melee, keys[0], 0.05 / speed, Tween.TRANS_QUAD, Tween.EASE_OUT)
-	_swing.tween_callback(_start_trail.bind(speed, trail_parent))
-	_to(_swing, _melee, keys[1], 0.045 / speed, Tween.TRANS_LINEAR)
-	_to(_swing, _melee, keys[2], 0.06 / speed, Tween.TRANS_QUAD, Tween.EASE_OUT)
-	_swing.tween_interval(0.08 / speed)  # follow-through hangs for a beat
-	_to(_swing, _melee, _rest, 0.18 / speed)
+	_to(_swing, _melee, keys[0], 0.05 * windup / speed, Tween.TRANS_QUAD, Tween.EASE_OUT)
+	_swing.tween_callback(_start_trail.bind(speed / strike, trail_parent))
+	_to(_swing, _melee, keys[1], 0.045 * strike / speed, Tween.TRANS_LINEAR)
+	_to(_swing, _melee, keys[2], 0.06 * strike / speed, Tween.TRANS_QUAD, Tween.EASE_OUT)
+	_swing.tween_interval(0.08 * recovery / speed)  # follow-through hangs for a beat
+	_to(_swing, _melee, _rest, 0.18 * recovery / speed)
 
 ## Extra shove on the whole view for the heavy shot.
 func kick() -> void:

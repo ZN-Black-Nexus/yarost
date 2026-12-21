@@ -144,7 +144,7 @@ static func _inspect(entry: String) -> Dictionary:
 		"description": str(cfg.get_value("mod", "description", "")),
 		"api": int(cfg.get_value("mod", "api", 0)),
 		"dir": dir, "source": source, "problems": problems, "valid": true,
-		"has_theme": FileAccess.file_exists(dir + "/theme.cfg"), "weapons": [], "enabled": true,
+		"has_theme": FileAccess.file_exists(dir + "/theme.cfg"), "weapons": [], "content": {}, "enabled": true,
 	}
 	var id: String = m["id"]
 	var re := RegEx.create_from_string(ID_PATTERN)
@@ -164,6 +164,20 @@ static func _inspect(entry: String) -> Dictionary:
 				m["weapons"].append(d)
 			else:
 				problems.append_array(wp)
+	for kind in ContentDefs.KINDS:
+		var folder := dir + "/" + kind
+		if not DirAccess.dir_exists_absolute(folder):
+			continue
+		m["content"][kind] = []
+		for f in DirAccess.get_files_at(folder):
+			if not f.ends_with(".cfg"):
+				continue
+			var d := ContentDefs.parse(kind, folder + "/" + f, "%s/%s" % [id, f.get_basename()], dir)
+			var issues := ContentDefs.validate(d) if not d.is_empty() else ["%s: cannot be read" % f]
+			if issues.is_empty():
+				m["content"][kind].append(d)
+			else:
+				problems.append_array(issues)
 	if m["has_theme"]:
 		problems.append_array(ThemeLoader.validate_theme_dir(dir))
 	m["valid"] = problems.is_empty()
@@ -175,7 +189,7 @@ static func _broken(source: String, problems: Array) -> Dictionary:
 		typed.append(str(p))
 	return {"id": "", "name": source, "version": "", "author": "", "license": "", "description": "",
 		"api": 0, "dir": "", "source": source, "problems": typed, "valid": false,
-		"has_theme": false, "weapons": [], "enabled": false}
+		"has_theme": false, "weapons": [], "content": {}, "enabled": false}
 
 ## The folder holding mod.cfg: the entry itself, or its only subfolder (zips often nest one).
 static func _find_root(dir: String) -> String:

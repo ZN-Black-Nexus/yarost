@@ -135,7 +135,8 @@ static func model(slot: String) -> Node3D:
 static func load_texture(file_name: String) -> Texture2D:
 	if file_name == "":
 		return null
-	var path := find_file(file_name)
+	var full := file_name.begins_with("res://") or file_name.begins_with("user://") or file_name.is_absolute_path()
+	var path := file_name if full else find_file(file_name)
 	if path == "":
 		path = "%s/%s" % [theme_dir(), file_name]
 	if ResourceLoader.exists(path):
@@ -150,13 +151,10 @@ static func load_texture(file_name: String) -> Texture2D:
 ## Applies the active theme to a world scene (expects children named Ground,
 ## WorldEnvironment, DirectionalLight3D, Player). Everything it changes is duplicated first:
 ## scene resources are shared between instances and must not leak into the next run.
-static func apply_to_world(world: Node3D) -> void:
-	var info := read_info()
-	var env: Dictionary = info["env"]
-	var ground := world.get_node_or_null("Ground") as MeshInstance3D
+## Sky, fog, ambient and sun. Only the keys present in `env` are changed; used by themes and arenas.
+static func apply_environment(world: Node3D, env: Dictionary) -> void:
 	var world_env := world.get_node_or_null("WorldEnvironment") as WorldEnvironment
 	var sun := world.get_node_or_null("DirectionalLight3D") as DirectionalLight3D
-
 	if world_env and world_env.environment:
 		var e := world_env.environment.duplicate() as Environment
 		world_env.environment = e
@@ -197,6 +195,12 @@ static func apply_to_world(world: Node3D) -> void:
 			sun.light_energy = float(env["sun_energy"])
 		if env.has("sun_rotation_degrees"):
 			sun.rotation_degrees = env["sun_rotation_degrees"]
+
+static func apply_to_world(world: Node3D) -> void:
+	var info := read_info()
+	var env: Dictionary = info["env"]
+	var ground := world.get_node_or_null("Ground") as MeshInstance3D
+	apply_environment(world, env)
 
 	if ground:
 		var mat3d := ground.get_surface_override_material(0) as StandardMaterial3D

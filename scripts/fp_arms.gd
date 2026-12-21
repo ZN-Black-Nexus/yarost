@@ -23,9 +23,13 @@ var _bones := {}  # side -> [upper, fore, hand] bone indices
 static var _mesh_cache := {}
 
 ## Builds the arms. False if the active theme's model cannot provide them.
-func setup() -> bool:
+func setup(character: Dictionary = {}) -> bool:
 	var cfg := ThemeLoader.config()
-	var model := ThemeLoader.model(str(cfg.get_value("viewmodel", "body", "player/body")))
+	var model: Node3D = ContentDefs.make_model(character) if not character.is_empty() else null
+	if model == null:
+		model = ThemeLoader.model(str(cfg.get_value("viewmodel", "body", "player/body")))
+	if model != null and not character.is_empty():
+		ContentDefs.tint(model, character["color"])
 	if model == null:
 		return false
 	add_child(model)

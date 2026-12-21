@@ -8,6 +8,7 @@ extends Node3D
 func _ready() -> void:
 	Engine.time_scale = 1.0  # a hit-stop must never survive a restart
 	ThemeLoader.apply_to_world(self)
+	ArenaBuilder.apply(self, ContentDefs.selected_arena())
 	spawner.wave_started.connect(hud.set_wave)
 	player.died.connect(_on_player_died)
 	hud.restart_requested.connect(restart)

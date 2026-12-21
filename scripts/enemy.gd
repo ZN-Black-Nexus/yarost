@@ -39,6 +39,39 @@ var _stagger_left := 0.0
 var _stagger_threshold := 0.3
 var _marker: Node3D
 
+var def := {}  # a mod enemy definition, or {} for a built-in type
+
+## Takes on a definition's numbers. Call before adding to the tree.
+func apply_def(d: Dictionary) -> void:
+	def = d
+	if d.is_empty():
+		return
+	for key in ["health", "speed", "damage", "attack_range", "attack_cooldown", "knockback_resist", "glory_chance"]:
+		if d[key] != null:
+			var property: String = "max_health" if key == "health" else key
+			set(property, int(d[key]) if key in ["health", "damage"] else float(d[key]))
+
+## Grows or shrinks the hitbox and look together.
+func _apply_scale() -> void:
+	var factor: float = def.get("scale", 1.0)
+	if is_equal_approx(factor, 1.0):
+		if get_node_or_null("Model") == null and def.get("color") != null:
+			ContentDefs.tint(self, def["color"])
+		return
+	var shape_node := $CollisionShape3D as CollisionShape3D
+	var shape := shape_node.shape.duplicate() as CapsuleShape3D
+	shape.radius *= factor
+	shape.height *= factor
+	shape_node.shape = shape
+	attack_range *= maxf(1.0, factor)
+	var visual := _visual()
+	if visual:
+		visual.scale *= factor
+		if visual.name == "Model":
+			visual.position.y = -shape.height / 2.0
+		else:
+			ContentDefs.tint(self, def.get("color"))
+
 func _ready() -> void:
 	add_to_group("enemies")
 	# Difficulty scales every enemy's stats.
@@ -49,12 +82,17 @@ func _ready() -> void:
 	_stagger_threshold = float(Difficulty.value("stagger_threshold"))
 	health = max_health
 	_apply_theme_model()
+	_apply_scale()
 	var gameplay := ThemeLoader.gameplay("enemies/" + type_id)
 	glory_able = randf() < float(gameplay.get("glory_chance", glory_chance))
 
 ## Swaps the placeholder mesh for the active theme's model, if the theme has one.
 func _apply_theme_model() -> void:
-	var model := ThemeLoader.enemy_model(type_id)
+	var model: Node3D = ContentDefs.make_model(def) if not def.is_empty() else null
+	if model == null:
+		model = ThemeLoader.enemy_model(type_id)
+	if model != null and not def.is_empty():
+		ContentDefs.tint(model, def["color"])
 	if model == null:
 		return
 	model.name = "Model"
@@ -267,7 +305,7 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 	else:
-		velocity.y = 0.0
+		velocity.y = maxf(velocity.y, 0.0)
 	_cooldown = maxf(0.0, _cooldown - delta)
 	_anim_lock = maxf(0.0, _anim_lock - delta)
 	if staggered:
@@ -302,3 +340,5 @@ func _physics_process(delta: float) -> void:
 	velocity.z += _knock.z
 	_knock = _knock.move_toward(Vector3.ZERO, KNOCKBACK_DECAY * delta)
 	move_and_slide()
+	if is_on_wall() and is_on_floor() and not staggered:
+		velocity.y = 8.0  # no pathfinding: hop the obstacle instead

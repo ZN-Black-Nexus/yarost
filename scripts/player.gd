@@ -74,6 +74,16 @@ var _attack_cd := 0.0
 var alt_cd: Array[float] = [0.0, 0.0]
 var gun_def: Dictionary
 var melee_def: Dictionary
+var character: Dictionary
+var size := 1.0  # character height multiplier
+var stand_height := STAND_HEIGHT
+var slide_height := SLIDE_HEIGHT
+var jump_velocity := JUMP_VELOCITY
+var gravity := GRAVITY
+var dash_speed := DASH_SPEED
+var damage_mult := 1.0
+var _air_jumps_left := 0
+var _pounding := false
 var bullet_scene: PackedScene = preload("res://scenes/bullet.tscn")
 
 @onready var pivot: Node3D = $CameraPivot
@@ -94,6 +104,8 @@ func _ready() -> void:
 	dash_cooldown = float(Difficulty.value("dash_cooldown"))
 	max_dash_charges = int(Difficulty.value("dash_charges"))
 	glory_heal = int(Difficulty.value("glory_heal"))
+	character = ContentDefs.selected_character()
+	_apply_character()
 	dash_charges = max_dash_charges
 	invincible = bool(Difficulty.value("invincible"))
 	infinite_dashes = bool(Difficulty.value("infinite_dashes"))
@@ -106,25 +118,79 @@ func _ready() -> void:
 	_apply_theme_models()
 	viewmodel = preload("res://scripts/viewmodel.gd").new()
 	pivot.add_child(viewmodel)
-	viewmodel.setup(gun_model, melee_model, muzzle, melee_def)
+	viewmodel.setup(gun_model, melee_model, muzzle, melee_def, character)
 	_apply_view()
 	set_mouse_captured(true)
 	# HUD is a sibling that readies after us; wait one frame before first update.
 	await get_tree().process_frame
 	_update_hud()
 
+## Body size, movement numbers and abilities from the chosen character definition.
+func _apply_character() -> void:
+	size = float(character["height"])
+	var width: float = character["width"]
+	if size != 1.0 or width != 1.0:
+		var shape_node := $CollisionShape3D as CollisionShape3D
+		var shape := shape_node.shape.duplicate() as CapsuleShape3D
+		shape.radius = minf(0.4 * width, 0.85 * size)
+		shape.height = 1.8 * size
+		shape_node.shape = shape
+		position.y = 0.9 * size + 0.02
+	stand_height = STAND_HEIGHT * size
+	slide_height = SLIDE_HEIGHT * size
+	pivot.position.y = stand_height
+	speed *= float(character["speed"])
+	jump_velocity = JUMP_VELOCITY * float(character["jump"])
+	gravity = GRAVITY * float(character["gravity"])
+	var world := get_parent()
+	if world:
+		var arena := ContentDefs.selected_arena()
+		if not arena.is_empty():
+			gravity *= float(arena["gravity"])
+	dash_speed = DASH_SPEED * float(character["dash_power"])
+	if int(character["dash_charges"]) >= 0:
+		max_dash_charges = int(character["dash_charges"])
+	max_health = maxi(1, roundi(max_health * float(character["health"])))
+	health = max_health
+	regen_per_sec += float(character["regen"])
+	melee_heal_bonus += int(character["lifesteal"])
+	damage_mult = float(character["damage"])
+
+## Damage after the character's multiplier.
+func scaled_damage(base: Variant) -> int:
+	return maxi(1, roundi(float(base) * damage_mult))
+
+## Where on an enemy a swing is judged from. For normal-sized players that is its centre; taller
+## or shorter ones reach the nearest point up or down its body, and tall ones reach further.
+func _offset_to(e: Node3D, origin: Vector3) -> Vector3:
+	var at := e.global_position
+	if size != 1.0 and e.has_method("half_height"):
+		var hh: float = e.half_height()
+		at.y = clampf(origin.y, at.y - hh, at.y + hh)
+		var out := at - origin
+		out.y *= 0.35  # height difference should not eat the whole reach
+		return out
+	return at - origin
+
+func _reach(base: Variant) -> float:
+	return float(base) * maxf(1.0, size)
+
 ## Swaps the placeholder body / weapon meshes for the active theme's models, if provided.
 ## Slots: player/body, weapons/<weapon id>. Animations are optional and played by name.
 func _apply_theme_models() -> void:
-	var body := ThemeLoader.model("player/body")
+	var body := ContentDefs.make_model(character)
+	if body == null:
+		body = ThemeLoader.model("player/body")
 	if body:
+		ContentDefs.tint(body, character["color"])
 		body_model.mesh = null
 		var facing := body_model.get_node_or_null("Facing")
 		if facing:
 			body_model.remove_child(facing)
 			facing.queue_free()
 		body.name = "Model"
-		body.position = Vector3(0, -0.9, 0)  # models are authored with their origin at the feet
+		body.position = Vector3(0, -0.9 * size, 0)  # models are authored with their origin at the feet
+		body.scale *= Vector3(float(character["width"]), size, float(character["width"]))
 		body_model.add_child(body)
 		_body_ap = body.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	for id in WEAPONS:
@@ -193,7 +259,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("alt_attack") and mouse_captured:
 		alt_attack()
 	elif event.is_action_pressed("slide"):
-		try_slide()
+		if not try_ground_pound():
+			try_slide()
 	elif event.is_action_pressed("glory_kill"):
 		try_glory_kill()
 	elif event.is_action_pressed("toggle_view"):
@@ -240,7 +307,7 @@ func _update_camera() -> void:
 	if first_person:
 		camera.position = Vector3.ZERO
 		return
-	var offset := THIRD_PERSON_OFFSET
+	var offset := THIRD_PERSON_OFFSET * maxf(1.0, size)
 	var pitch := pivot.rotation.x
 	var sin_p := sin(pitch)
 	if sin_p > 0.001:
@@ -320,20 +387,20 @@ func blast() -> void:
 ## A full turn of the blade: hits everything around you and flings it back.
 func whirlwind() -> void:
 	var hits := 0
-	var reach := float(melee_def["special_range"])
+	var reach := _reach(melee_def["special_range"])
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not (e is Node3D) or e.get("dead") == true:
 			continue
-		var to_enemy: Vector3 = e.global_position - global_position
+		var to_enemy := _offset_to(e, global_position)
 		if to_enemy.length() > reach:
 			continue
 		to_enemy.y = 0.0
-		e.take_damage(int(melee_def["special_damage"]), "melee", to_enemy.normalized() * float(melee_def["special_knockback"]))
+		e.take_damage(scaled_damage(melee_def["special_damage"]), "melee", to_enemy.normalized() * float(melee_def["special_knockback"]))
 		hits += 1
 	_attack_cd = float(melee_def["cooldown"]) / attack_speed
 	_body_oneshot("melee")
 	viewmodel.whirl(attack_speed * _tempo(), pivot)
-	_ring_effect()
+	_ring_effect(reach)
 	add_trauma(0.45)
 	_fov_kick = 10.0
 	Sfx.play(self, "swing", 1.0)
@@ -347,7 +414,7 @@ func _tempo() -> float:
 	return clampf(0.5 / float(melee_def["cooldown"]), 0.5, 3.0)
 
 ## Flat shockwave that shows the reach of the whirlwind.
-func _ring_effect() -> void:
+func _ring_effect(radius: float) -> void:
 	var ring := MeshInstance3D.new()
 	ring.name = "WhirlRing"
 	var mesh := TorusMesh.new()
@@ -360,15 +427,33 @@ func _ring_effect() -> void:
 	mat.albedo_color = Color(1.0, 0.8, 0.7, 0.8)
 	ring.material_override = mat
 	Juice.effects_parent(self).add_child(ring)
-	ring.global_position = global_position
+	ring.global_position = global_position - Vector3(0, 0.9 * size - 0.15, 0)
 	ring.scale = Vector3(0.3, 0.15, 0.3)
 	var tween := ring.create_tween().set_parallel(true)
-	tween.tween_property(ring, "scale", Vector3(float(melee_def["special_range"]), 0.15, float(melee_def["special_range"])), 0.18)
+	tween.tween_property(ring, "scale", Vector3(radius, 0.15, radius), 0.18)
 	tween.tween_property(mat, "albedo_color:a", 0.0, 0.28)
 	tween.chain().tween_callback(ring.queue_free)
 
 ## Hits every living enemy inside a cone in front of the camera. Returns the hit count.
+## A swing. Light weapons connect at once; heavy ones (windup > 1.2) land when the blade does.
+## Returns the number hit right away.
 func melee() -> int:
+	var tempo := attack_speed * _tempo()
+	var windup: float = melee_def["windup"]
+	_body_oneshot("melee")
+	if not _weapon_anim("melee", "attack"):
+		viewmodel.swing(tempo, pivot)  # no themed animation: built-in combo
+	add_trauma(0.18 * float(melee_def["shake"]))
+	_play_weapon_sound(melee_def, "swing", -2.0)
+	if windup <= 1.2:
+		return _melee_hit()
+	var delay: float = (0.05 * windup + 0.05 * float(melee_def["strike"])) / tempo
+	get_tree().create_timer(delay, false).timeout.connect(_melee_hit)
+	return 0
+
+func _melee_hit() -> int:
+	if dead:
+		return 0
 	var origin := pivot.global_position  # body-relative so it works in third person too
 	var forward := -camera.global_transform.basis.z
 	var min_dot := cos(deg_to_rad(float(melee_def["arc_degrees"])))
@@ -376,24 +461,27 @@ func melee() -> int:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not (e is Node3D) or e.get("dead") == true:
 			continue
-		var to_enemy: Vector3 = e.global_position - origin
-		if to_enemy.length() > float(melee_def["range"]):
+		var to_enemy := _offset_to(e, origin)
+		if to_enemy.length() > _reach(melee_def["range"]):
 			continue
 		if to_enemy.normalized().dot(forward) < min_dot:
 			continue
 		var push := to_enemy
 		push.y = 0.0
-		e.take_damage(int(melee_def["damage"]), "melee", push.normalized() * float(melee_def["knockback"]))
+		e.take_damage(scaled_damage(melee_def["damage"]), "melee", push.normalized() * float(melee_def["knockback"]))
 		hits += 1
-	_body_oneshot("melee")
-	if not _weapon_anim("melee", "attack"):
-		viewmodel.swing(attack_speed * _tempo(), pivot)  # no themed animation: built-in combo
-	add_trauma(0.18)
-	Sfx.play(self, "swing", -2.0)
 	if hits > 0:
-		add_trauma(0.3)
-		Juice.hitstop(get_tree(), 0.2, 0.07)
+		add_trauma(0.3 * float(melee_def["shake"]))
+		var stop: float = melee_def["hitstop"]
+		if stop > 0.0:
+			Juice.hitstop(get_tree(), 0.2, 0.07 * stop)
 	return hits
+
+func _play_weapon_sound(d: Dictionary, fallback: String, volume: float) -> void:
+	var own := str(d["sound"])
+	var p := Sfx.play(self, own if own != "" and Sfx.find(own) != null else fallback, volume)
+	if p:
+		p.pitch_scale *= float(d["pitch"])
 
 ## Short bright flash plus a light at the muzzle.
 func _muzzle_flash() -> void:
@@ -429,7 +517,7 @@ func shoot() -> void:
 	_muzzle_flash()
 	_gun_recoil()
 	add_trauma(0.12 + 0.03 * minf(gun_def["pellets"], 8))
-	Sfx.play(self, "gun", -3.0)
+	_play_weapon_sound(gun_def, "gun", -3.0)
 	var from := muzzle.global_position
 	var aim := aim_point() - from
 	var pellets := int(gun_def["pellets"])
@@ -446,7 +534,7 @@ func shoot() -> void:
 
 func _fire_bullet(from: Vector3, dir: Vector3) -> void:
 	var bullet := bullet_scene.instantiate()
-	bullet.damage = int(gun_def["damage"])
+	bullet.damage = scaled_damage(gun_def["damage"])
 	bullet.speed = float(gun_def["speed"])
 	bullet.tint = gun_def["color"]
 	get_parent().add_child(bullet)
@@ -476,10 +564,18 @@ func _physics_process(delta: float) -> void:
 	_glory_left = maxf(0.0, _glory_left - delta)
 	_update_glory_prompt()
 	if not is_on_floor():
-		velocity.y -= GRAVITY * delta
-	elif Input.is_action_just_pressed("jump"):
-		velocity.y = JUMP_VELOCITY
-		_slide_left = 0.0  # jumping out of a slide keeps the momentum
+		velocity.y -= gravity * delta
+		if Input.is_action_just_pressed("jump"):
+			try_air_jump()
+		if character["glide"] and Input.is_action_pressed("jump") and velocity.y < -3.0 and not _pounding:
+			velocity.y = -3.0
+	else:
+		_air_jumps_left = int(character["air_jumps"])
+		if _pounding:
+			_land_pound()
+		if Input.is_action_just_pressed("jump"):
+			velocity.y = jump_velocity
+			_slide_left = 0.0  # jumping out of a slide keeps the momentum
 	_recharge_dash(delta)
 	if Input.is_action_just_pressed("dash"):
 		try_dash()
@@ -490,8 +586,8 @@ func _physics_process(delta: float) -> void:
 		velocity.z = 0.0
 	elif _dash_left > 0.0:
 		_dash_left -= delta
-		velocity.x = _dash_dir.x * DASH_SPEED
-		velocity.z = _dash_dir.z * DASH_SPEED
+		velocity.x = _dash_dir.x * dash_speed
+		velocity.z = _dash_dir.z * dash_speed
 		if _dash_left <= 0.0:  # crisp end: back to running speed, no skid
 			velocity.x = dir.x * speed
 			velocity.z = dir.z * speed
@@ -503,7 +599,7 @@ func _physics_process(delta: float) -> void:
 		_slide_left -= delta
 	else:
 		_accelerate(dir, delta)
-	pivot.position.y = move_toward(pivot.position.y, SLIDE_HEIGHT if _slide_left > 0.0 else STAND_HEIGHT, 6.0 * delta)
+	pivot.position.y = move_toward(pivot.position.y, slide_height if _slide_left > 0.0 else stand_height, 6.0 * delta)
 	if regen_per_sec > 0.0 and health < max_health:
 		_regen_acc += regen_per_sec * delta
 		if _regen_acc >= 1.0:
@@ -555,6 +651,43 @@ func try_dash() -> bool:
 	_body_oneshot("dash")
 	return true
 
+## Jumping while airborne: off a wall if the character can, else one of its extra jumps.
+func try_air_jump() -> bool:
+	if dead or is_on_floor():
+		return false
+	if character["wall_jump"] and is_on_wall():
+		var away := get_wall_normal()
+		velocity = Vector3(away.x * speed, jump_velocity, away.z * speed)
+		return true
+	if _air_jumps_left <= 0:
+		return false
+	_air_jumps_left -= 1
+	velocity.y = jump_velocity
+	Sfx.play(self, "dash", -10.0)
+	return true
+
+## Slam straight down; hits everything around where you land.
+func try_ground_pound() -> bool:
+	if dead or _pounding or not character["ground_pound"] or is_on_floor():
+		return false
+	_pounding = true
+	velocity = Vector3(0, -40.0, 0)
+	return true
+
+func _land_pound() -> void:
+	_pounding = false
+	var radius: float = character["pound_radius"]
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not (e is Node3D) or e.get("dead") == true:
+			continue
+		var flat: Vector3 = e.global_position - global_position
+		flat.y = 0.0
+		if flat.length() <= radius:
+			e.take_damage(scaled_damage(character["pound_damage"]), "melee", flat.normalized() * 14.0)
+	_ring_effect(radius)
+	add_trauma(0.7)
+	Sfx.play(self, "kill", 2.0)
+
 ## Low, fast slide along the current direction. Jump out of it to keep the speed.
 func try_slide() -> bool:
 	if dead or not is_on_floor() or _slide_left > 0.0 or _dash_left > 0.0:
@@ -579,9 +712,9 @@ func find_glory_target() -> Node3D:
 	for e in get_tree().get_nodes_in_group("staggered"):
 		if not (e is Node3D) or e.get("dead") == true:
 			continue
-		var to_e: Vector3 = e.global_position - origin
+		var to_e := _offset_to(e, origin)
 		var dist := to_e.length()
-		if dist > GLORY_RANGE or to_e.normalized().dot(forward) < min_dot:
+		if dist > _reach(GLORY_RANGE) or to_e.normalized().dot(forward) < min_dot:
 			continue
 		if dist < best_dist:
 			best = e
@@ -613,7 +746,7 @@ func _execute(target: Node3D, toward: Vector3, weapon_id: String) -> void:
 	var neck: Vector3 = target.neck_position()
 	var stop := target.global_position - toward * GLORY_STOP_DIST
 	stop.y = global_position.y
-	var look := atan2(neck.y - (stop.y + STAND_HEIGHT), GLORY_STOP_DIST)
+	var look := atan2(neck.y - (stop.y + stand_height), GLORY_STOP_DIST)
 	var tween := create_tween().set_parallel(true)
 	tween.tween_property(self, "global_position", stop, GLORY_LUNGE_TIME)
 	tween.tween_property(pivot, "rotation:x", clampf(look, -0.6, 0.4), GLORY_LUNGE_TIME)

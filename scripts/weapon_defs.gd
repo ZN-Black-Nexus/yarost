@@ -24,6 +24,7 @@ const DEFAULTS := {
 	"color": Color(1, 0.85, 0.4, 1),
 	"special": "default", "special_cooldown": 4.0, "special_damage": 30, "special_range": 3.5,
 	"special_knockback": 14.0, "special_pellets": 9, "special_spread": 5.0, "special_recoil": 14.0,
+	"windup": 1.0, "strike": 1.0, "recovery": 1.0, "shake": 1.0, "hitstop": 1.0, "pitch": 1.0, "sound": "",
 }
 
 static var _cache := {}
@@ -80,6 +81,7 @@ static func parse(path: String, id: String, mod_dir: String) -> Dictionary:
 		"weapon": ["name", "description", "slot", "model", "model_scale", "blade_axis", "model_offset"],
 		"stats": ["damage", "cooldown", "range", "arc_degrees", "knockback"],
 		"melee": ["style", "two_handed", "length", "off_hand"],
+		"feel": ["windup", "strike", "recovery", "shake", "hitstop", "pitch", "sound"],
 		"gun": ["speed", "pellets", "spread_degrees", "auto_fire", "recoil", "color"],
 	}
 	for section in map:
@@ -110,7 +112,7 @@ static func validate(d: Dictionary) -> Array[String]:
 	if not (SPECIALS[d["slot"]] as Array).has(d["special"]):
 		p.append("%s: special must be one of %s" % [label, SPECIALS[d["slot"]]])
 	var numbers_ok := true
-	for key in ["damage", "cooldown", "range", "arc_degrees", "knockback", "model_scale", "length", "speed", "pellets", "special_cooldown"]:
+	for key in ["damage", "cooldown", "range", "arc_degrees", "knockback", "model_scale", "length", "speed", "pellets", "special_cooldown", "windup", "strike", "recovery", "shake", "hitstop", "pitch"]:
 		if not (d[key] is int or d[key] is float):
 			p.append("%s: %s must be a number" % [label, key])
 			numbers_ok = false
@@ -125,6 +127,12 @@ static func validate(d: Dictionary) -> Array[String]:
 			p.append("%s: pellets must be between 1 and 40" % label)
 		if d["model_scale"] <= 0.0 or d["model_scale"] > 20.0:
 			p.append("%s: model_scale must be between 0 and 20" % label)
+	if numbers_ok:
+		for key in ["windup", "strike", "recovery"]:
+			if d[key] < 0.3 or d[key] > 8.0:
+				p.append("%s: %s must be between 0.3 and 8" % [label, key])
+		if d["pitch"] < 0.2 or d["pitch"] > 3.0 or d["shake"] < 0.0 or d["shake"] > 4.0 or d["hitstop"] < 0.0 or d["hitstop"] > 4.0:
+			p.append("%s: pitch must be 0.2-3, shake and hitstop 0-4" % label)
 	var model := str(d["model"])
 	if model != "":
 		if d["mod_dir"] == "":

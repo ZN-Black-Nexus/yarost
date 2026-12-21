@@ -127,6 +127,18 @@ static func attach_rig(inst: Node, set_name: String) -> bool:
 			target.add_animation(a, lib.get_animation(a))
 	return true
 
+## Rig a model and give it the set's animation names, for definitions outside a theme.
+static func prepare_rigged(inst: Node, set_name: String, slot: String) -> void:
+	if not attach_rig(inst, set_name):
+		return
+	var ap := inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	var aliases := rig_section("animations", set_name, slot)
+	ap.set_meta("aliases", aliases)
+	ap.set_meta("speeds", rig_section("speeds", set_name, slot))
+	for ours in aliases:
+		if ap.has_animation(aliases[ours]):
+			ap.get_animation(aliases[ours]).loop_mode = Animation.LOOP_LINEAR if ours in ThemeLoader.LOOPING else Animation.LOOP_NONE
+
 static func _retarget(source: AnimationLibrary, prefix: String) -> AnimationLibrary:
 	var out := AnimationLibrary.new()
 	if source == null:
