@@ -28,6 +28,7 @@ var last_source := ""
 var _anim_lock := 0.0
 var staggered := false
 var glory_killed := false
+var held := false  # in the middle of being executed
 var _stagger_used := false
 var _stagger_left := 0.0
 var _stagger_threshold := 0.3
@@ -139,16 +140,58 @@ func _exit_stagger() -> void:
 		_marker.queue_free()
 		_marker = null
 
+## Freezes a staggered enemy while the player's execution plays out.
+func hold_for_execution() -> void:
+	held = true
+	_knock = Vector3.ZERO
+	velocity = Vector3.ZERO
+	if _marker:
+		_marker.visible = false
+	play_anim("stagger")
+
+func half_height() -> float:
+	var shape := ($CollisionShape3D as CollisionShape3D).shape
+	return shape.height / 2.0 if shape is CapsuleShape3D else 0.9
+
+## Roughly where a throat would be.
+func neck_position() -> Vector3:
+	return global_position + Vector3(0, half_height() * 0.6, 0)
+
 ## Executes a staggered enemy. Returns false if it is not staggered.
-func glory_kill() -> bool:
-	if dead or not staggered:
+## style: the weapon used; "gun" takes the head off.
+func glory_kill(style: String = "") -> bool:
+	if dead or not (staggered or held):
 		return false
 	last_source = "glory"
 	glory_killed = true
 	_spawn_burst()
+	var chest := global_position + Vector3(0, half_height() * 0.3, 0)
+	var away := Vector3.FORWARD
+	if _player != null and is_instance_valid(_player):
+		away = (global_position - _player.global_position).normalized()
+	if style == "gun":
+		_blow_head_off()
+		chest = neck_position() + Vector3(0, 0.15, 0)
+	Juice.gibs(self, chest, away)
+	Juice.splat(self, global_position - Vector3(0, half_height() - 0.02, 0) + away * 0.5)
 	health = 0
 	die()
 	return true
+
+## Shrinks the head bone away (themes can name it in [execution] head_bone).
+func _blow_head_off() -> void:
+	var model := get_node_or_null("Model")
+	if model == null:
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(ThemeLoader.theme_dir() + "/theme.cfg")
+	for sk in model.find_children("*", "Skeleton3D", true, false):
+		var bone: int = sk.find_bone(str(cfg.get_value("execution", "head_bone", "Head")))
+		if bone >= 0:
+			var hider := preload("res://scripts/bone_hider.gd").new()
+			hider.name = "HeadGone"
+			hider.bone = bone
+			sk.add_child(hider)
 
 func _spawn_burst() -> void:
 	Juice.burst(self, global_position + Vector3(0, 0.8, 0), Color(1.0, 0.45, 0.1), 48, 9.0, 0.05, 0.7, "GloryBurst")
@@ -175,11 +218,12 @@ func _launch_corpse() -> void:
 		away = global_position - _player.global_position
 		away.y = 0.0
 	away = away.normalized() if away.length() > 0.01 else Vector3.FORWARD
-	var power := 11.0 if glory_killed else 7.0
+	# Executions drop the body close by, where it can be enjoyed; ordinary kills send it flying.
+	var power := 3.5 if glory_killed else 7.0
 	var vel := away * power + Vector3(0, power * 0.7, 0)
 	var spin := Vector3(randf_range(-9, 9), randf_range(-6, 6), randf_range(-9, 9))
 	var start := corpse.global_position
-	var life := 0.75
+	var life := 0.9 if glory_killed else 0.75
 	var tween := corpse.create_tween()
 	tween.tween_method(func(t: float):
 		corpse.global_position = start + vel * t + Vector3(0, -14.0 * t * t, 0)
@@ -210,7 +254,7 @@ func die() -> void:
 		queue_free()
 
 func _physics_process(delta: float) -> void:
-	if dead:
+	if dead or held:
 		return
 	if _player == null or not is_instance_valid(_player):
 		_player = get_tree().get_first_node_in_group("player") as Node3D

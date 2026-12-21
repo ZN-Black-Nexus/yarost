@@ -359,6 +359,33 @@ func test_glory_kills() -> void:
 	p.take_damage(10)
 	check(p.health == hp0 + p.glory_heal - 10, "vulnerable again after the execution")
 
+	# the two staged executions
+	for style in ["melee", "gun"]:
+		var saved := ThemeLoader.active_override
+		ThemeLoader.active_override = "ual"
+		var victim := make_enemy(m, p.global_position - p.global_transform.basis.z * 3.0)
+		p.set_weapon(1 if style == "melee" else 0)
+		await frames(3)
+		victim.take_damage(22)
+		var vid := victim.get_instance_id()
+		check(p.try_glory_kill(), "%s execution starts" % style)
+		await seconds(0.12)
+		check(victim.held and not victim.dead, "%s: victim is held before the blow" % style)
+		check(not p.viewmodel.left_override.is_empty(), "%s: left hand grabs them" % style)
+		var fired := p.get_tree().get_nodes_in_group("bullets").size()
+		p.attack()
+		check(p.get_tree().get_nodes_in_group("bullets").size() == fired, "%s: cannot attack mid-execution" % style)
+		await seconds(0.22)
+		check(instance_from_id(vid) == null or instance_from_id(vid).dead, "%s: the blow lands" % style)
+		var fx: Node = m.get_node("Effects")
+		check(fx.find_child("Gib*", false, false) != null and fx.find_child("Splat*", false, false) != null, "%s: chunks and a blood pool" % style)
+		var headless := fx.find_child("HeadGone", true, false) != null
+		check(headless == (style == "gun"), "%s: head %s" % [style, "blown off" if style == "gun" else "stays on"])
+		await seconds(1.2)
+		check(p.viewmodel.left_override.is_empty() and absf(p.pivot.rotation.x) < 0.01, "%s: hand released, view level again" % style)
+		ThemeLoader.active_override = saved
+	p.set_weapon(0)
+
 	# non-staggered cannot be glory-killed
 	var solid := make_enemy(m, Vector3(0, 1, -3.0))
 	await frames(2)

@@ -15,11 +15,12 @@ const SLIDE_TIME := 0.8
 const SLIDE_BOOST := 1.6
 const GLORY_RANGE := 5.5
 const GLORY_ARC_DEG := 75.0
-const GLORY_INVULN := 0.7
+const GLORY_INVULN := 0.85
+const GLORY_IMPACT_TIME := 0.24  # lunge and wind-up before the killing blow
 const GLORY_LUNGE_TIME := 0.12
-const GLORY_STOP_DIST := 1.5
-const HITSTOP_SCALE := 0.15
-const HITSTOP_TIME := 0.12
+const GLORY_STOP_DIST := 1.05
+const HITSTOP_SCALE := 0.1
+const HITSTOP_TIME := 0.16
 const TRAUMA_DECAY := 1.6
 const SHAKE_OFFSET := 0.12
 const SHAKE_ROLL := 0.05
@@ -207,7 +208,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		viewmodel.add_look(event.relative)
 
 func set_weapon(index: int) -> void:
-	if dead or index == weapon or index < 0 or index >= WEAPONS.size():
+	if dead or _glory_left > 0.0 or index == weapon or index < 0 or index >= WEAPONS.size():
 		return
 	weapon = index
 	_apply_view()
@@ -264,7 +265,7 @@ func add_trauma(amount: float) -> void:
 	trauma = minf(1.0, trauma + amount)
 
 func attack() -> void:
-	if dead or _attack_cd > 0.0:
+	if dead or _attack_cd > 0.0 or _glory_left > 0.0:
 		return
 	match WEAPONS[weapon]:
 		"gun":
@@ -486,19 +487,59 @@ func try_glory_kill() -> bool:
 	flat.y = 0.0
 	if flat.length() > 0.01:
 		rotation.y = atan2(-flat.x, -flat.z)  # face the victim
-	pivot.rotation.x = 0.0
-	var stop := target.global_position - flat.normalized() * GLORY_STOP_DIST
-	stop.y = global_position.y
-	_body_oneshot("melee")
-	if not _weapon_anim("melee", "attack"):
-		viewmodel.swing(attack_speed, pivot)
-	var tween := create_tween()
-	tween.tween_property(self, "global_position", stop, GLORY_LUNGE_TIME)
-	tween.tween_callback(func():
-		if is_instance_valid(target) and target.glory_kill():
-			add_trauma(0.8)
-			_hitstop())
+	_execute(target, flat.normalized(), WEAPONS[weapon])
 	return true
+
+## The staged kill: lunge and grab, wind up, then the blow (impale and rip out with melee, or
+## a shot to the face with the gun).
+func _execute(target: Node3D, toward: Vector3, weapon_id: String) -> void:
+	target.hold_for_execution()
+	var neck: Vector3 = target.neck_position()
+	var stop := target.global_position - toward * GLORY_STOP_DIST
+	stop.y = global_position.y
+	var look := atan2(neck.y - (stop.y + STAND_HEIGHT), GLORY_STOP_DIST)
+	var tween := create_tween().set_parallel(true)
+	tween.tween_property(self, "global_position", stop, GLORY_LUNGE_TIME)
+	tween.tween_property(pivot, "rotation:x", clampf(look, -0.6, 0.4), GLORY_LUNGE_TIME)
+	viewmodel.execute(weapon_id, GLORY_IMPACT_TIME)
+	_grab(target.get_instance_id(), GLORY_IMPACT_TIME + 0.2)
+	_body_oneshot("melee" if weapon_id == "melee" else "glory")
+	_weapon_anim(weapon_id, "equip")
+	Sfx.play(self, "swing", -4.0)
+	_fov_kick = -8.0  # the view closes in on the victim
+	var finish := create_tween()
+	finish.tween_interval(GLORY_IMPACT_TIME)
+	finish.tween_callback(_impact.bind(target.get_instance_id(), weapon_id))
+	finish.tween_interval(GLORY_INVULN - GLORY_IMPACT_TIME - 0.15)
+	finish.tween_property(pivot, "rotation:x", 0.0, 0.15)
+
+## Left hand holds the victim by the throat for `time` seconds.
+func _grab(target_id: int, time: float) -> void:
+	var update := func(_t: float):
+		var target := instance_from_id(target_id) as Node3D  # it may be freed mid-grab
+		if target != null and target.is_inside_tree() and not target.dead:
+			var at: Vector3 = viewmodel.to_local(target.neck_position() + global_transform.basis.z * 0.3)
+			viewmodel.left_override = {"point": at, "fingers": Vector3(0.35, 0.25, -1.0), "thumb": Vector3(0.6, 0.8, 0.0)}
+	var tween := create_tween()
+	tween.tween_method(update, 0.0, 1.0, time)
+	tween.tween_callback(func(): viewmodel.left_override = {})
+
+func _impact(target_id: int, weapon_id: String) -> void:
+	var target := instance_from_id(target_id) as Node3D
+	if dead or target == null or not target.glory_kill(weapon_id):
+		return
+	if weapon_id == "gun":
+		_weapon_anim("gun", "attack")
+		_muzzle_flash()
+		Sfx.play(self, "gun", 0.0)
+	else:
+		_weapon_anim("melee", "attack")
+	add_trauma(0.85)
+	_fov_kick = 10.0
+	_hitstop()
+	var hud := get_node_or_null("/root/Main/HUD")
+	if hud and hud.has_method("flash_damage"):
+		hud.flash_damage(0.55)  # blood in your eyes
 
 ## A few frames of slow motion for impact. The timer ignores time scale, so it always restores.
 func _hitstop() -> void:

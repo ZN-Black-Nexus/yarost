@@ -119,12 +119,27 @@ func swing(speed: float, trail_parent: Node3D) -> void:
 	_swing.tween_interval(0.08 / speed)  # follow-through hangs for a beat
 	_to(_swing, _melee, MELEE_REST, 0.18 / speed)
 
-## Draws the sword back and keeps it there; used by the execution.
-func windup(key: Array, time: float) -> void:
+## Execution choreography; the blow lands at `impact` seconds.
+func execute(weapon_id: String, impact: float) -> void:
 	if _swing and _swing.is_valid():
 		_swing.kill()
 	_swing = create_tween()
-	_to(_swing, _melee, key, time, Tween.TRANS_QUAD, Tween.EASE_OUT)
+	if weapon_id == "melee":
+		# Draw back, run them through, twist, rip out sideways.
+		_to(_swing, _melee, [Vector3(0.36, -0.16, -0.30), Vector3(4, 14, -20)], impact - 0.04, Tween.TRANS_QUAD, Tween.EASE_OUT)
+		_to(_swing, _melee, [Vector3(0.07, -0.30, -0.74), Vector3(6, 10, -35)], 0.04, Tween.TRANS_EXPO, Tween.EASE_IN)
+		_to(_swing, _melee, [Vector3(0.07, -0.28, -0.70), Vector3(10, 10, 55)], 0.16)
+		_to(_swing, _melee, [Vector3(0.52, -0.02, -0.46), Vector3(40, -75, -60)], 0.09, Tween.TRANS_QUAD, Tween.EASE_IN)
+		_swing.tween_interval(0.1)
+		_to(_swing, _melee, MELEE_REST, 0.18)
+	else:
+		# Raise the pistol, jam it into their face, fire, ride the recoil.
+		var rest := [_gun.position, _gun.rotation_degrees]
+		_to(_swing, _gun, [Vector3(0.26, -0.06, -0.40), Vector3(28, 14, 30)], impact - 0.07, Tween.TRANS_QUAD, Tween.EASE_OUT)
+		_to(_swing, _gun, [Vector3(0.08, -0.13, -0.58), Vector3(4, 8, 68)], 0.07, Tween.TRANS_EXPO, Tween.EASE_IN)
+		_to(_swing, _gun, [Vector3(0.17, 0.0, -0.44), Vector3(55, 10, 75)], 0.07, Tween.TRANS_EXPO, Tween.EASE_OUT)
+		_swing.tween_interval(0.22)
+		_to(_swing, _gun, rest, 0.2)
 
 func _start_trail(speed: float, parent: Node3D) -> void:
 	var trail := BladeTrail.new()
