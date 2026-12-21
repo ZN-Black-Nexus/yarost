@@ -7,6 +7,15 @@ libraries) makes the whole mod be refused.
 
 The examples in `examples/mods/` are complete and small. Copy one.
 
+## The easy way: the in-game Mod Maker
+
+Main menu, **MOD MAKER**. Pick what to make (weapon, character, enemy or arena), pick something
+to start from, change the numbers, and press **Save and test now**: you are in a fight with your
+creation in seconds. **Choose file...** copies your own model or image into the mod. **Export .zip**
+gives you a file to share. It writes the same `.cfg` files described below, into your mods
+folder, so you can mix it with hand editing any time. Settings with a "change" box are left at
+the game's default until you tick it.
+
 ## Installing
 
 Open **Mods & Loadout** on the main menu, press **Open mods folder**, drop the folder or zip in,

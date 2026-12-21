@@ -23,6 +23,15 @@ func run():
 			ModRegistry.extra_dirs = [ProjectSettings.globalize_path("res://examples/mods")]
 			ModRegistry.rescan()
 			sc._fill_all()
+		if OS.get_environment("SHOT_MAKER") != "":
+			sc.maker_button.pressed.emit()
+			for i in 3: await process_frame
+			var maker: ModMakerMenu = sc.mod_maker
+			for i in maker.kind_option.item_count:
+				if maker.kind_option.get_item_metadata(i) == OS.get_environment("SHOT_MAKER"):
+					maker.kind_option.select(i)
+					maker.kind_option.item_selected.emit(i)
+			for i in 3: await process_frame
 		if OS.get_environment("SHOT_OPTIONS") == "1":
 			sc.options_panel.open()
 			await process_frame

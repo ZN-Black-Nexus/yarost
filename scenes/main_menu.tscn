@@ -61,6 +61,13 @@ layout_mode = 2
 text = "MODS"
 alignment = 0
 
+[node name="MakerButton" type="Button" parent="Margin/Columns/Left"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+text = "MOD MAKER"
+alignment = 0
+
 [node name="OptionsButton" type="Button" parent="Margin/Columns/Left"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 46)

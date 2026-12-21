@@ -59,6 +59,7 @@ func run() -> void:
 		"test_characters": test_characters,
 		"test_arenas": test_arenas,
 		"test_mod_content": test_mod_content,
+		"test_mod_maker": test_mod_maker,
 		"test_alt_attacks": test_alt_attacks,
 		"test_teardown": test_teardown,
 	}
@@ -745,8 +746,10 @@ func test_alt_attacks() -> void:
 	var far := make_enemy(m, Vector3(0, 1, -5.0))
 	await frames(3)
 	far.health = 200  # survives the volley, so the damage can be read
+	p.set_mouse_captured(true)  # first: the click is ignored without it
+	Input.action_release("alt_attack")  # an earlier test may have left it held, hiding a fresh press
+	await process_frame
 	press("alt_attack")
-	p.set_mouse_captured(true)
 	await process_frame
 	await process_frame
 	await seconds(0.3)
@@ -2033,3 +2036,148 @@ func test_mod_content() -> void:
 	ModRegistry.rescan()
 	ModelLoader.clear_cache()
 	GameSettings.loadout = {}
+
+# ---------------------------------------------------------------------------------------------
+# The in-game mod maker, driven the way a player would use it.
+
+func pick_kind(maker: ModMakerMenu, kind: String) -> void:
+	for i in maker.kind_option.item_count:
+		if maker.kind_option.get_item_metadata(i) == kind:
+			maker.kind_option.select(i)
+			maker.kind_option.item_selected.emit(i)
+
+func pick_template(maker: ModMakerMenu, template_name: String) -> void:
+	for i in maker.template_option.item_count:
+		if maker.template_option.get_item_text(i) == template_name:
+			maker.template_option.select(i)
+			maker.template_option.item_selected.emit(i)
+
+func test_mod_maker() -> void:
+	print("[mod maker]")
+	rm_rf(ProjectSettings.globalize_path(ModMaker.mod_dir("maker_test")))
+	ModRegistry.rescan()
+	var menu: Control = (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	await frames(3)
+	var maker: ModMakerMenu = menu.mod_maker
+	menu.maker_button.pressed.emit()
+	await frames(2)
+	check(maker.visible and maker.form.get_child_count() > 5, "the maker opens with a form")
+	maker.mod_name_edit.text = "Maker Test"
+	maker.author_edit.text = "Tester"
+
+	# a character
+	pick_kind(maker, "characters")
+	pick_template(maker, "Soldier")
+	await frames(2)
+	check(maker.getters.has("body/height") and maker.getters.has("abilities/glide") and maker.getters.has("character/color"), "the form has the character's settings")
+	check(not maker.getters.has("geometry/boxes"), "lists the form can't show are not offered")
+	maker.item_name_edit.text = "Tall Jumper"
+	maker.setters["body/height"].call(1.5)
+	maker.setters["movement/air_jumps"].call(2)
+	maker.setters["abilities/glide"].call(true)
+	var saved := maker.save()
+	check(saved["ok"], "saving a character works %s" % [saved["problems"]])
+	var text := FileAccess.get_file_as_string(ModMaker.mod_dir("maker_test") + "/characters/tall_jumper.cfg")
+	check("height=1.5" in text and "air_jumps=2" in text and "glide=true" in text and "width" not in text, "only what you changed is written")
+	var mod_text := FileAccess.get_file_as_string(ModMaker.mod_dir("maker_test") + "/mod.cfg")
+	check('author="Tester"' in mod_text and 'id="maker_test"' in mod_text, "the mod gets its mod.cfg")
+	var def := ContentDefs.get_def("characters", "maker_test/tall_jumper")
+	check(not def.is_empty() and is_equal_approx(def["height"], 1.5) and def["air_jumps"] == 2 and def["glide"], "the game loads what you made")
+
+	# a weapon, with a model of its own
+	pick_kind(maker, "weapons")
+	pick_template(maker, "Sword")
+	await frames(2)
+	maker.item_name_edit.text = "Big Stick"
+	maker.setters["stats/damage"].call(77)
+	maker.setters["feel/windup"].call(2.0)
+	var glb := ProjectSettings.globalize_path(MOD_TEST_DIR) + "/stick.glb"
+	write_box_glb(glb, Vector3(0.1, 0.1, 1.5))
+	maker._pending_file_key = "model"
+	maker.import_file(glb)
+	check(maker.getters["weapon/model"].call() == "stick.glb", "choosing a file puts its name in the setting")
+	saved = maker.save()
+	check(saved["ok"], "saving a weapon works %s" % [saved["problems"]])
+	var w := WeaponDefs.get_def("maker_test/big_stick")
+	check(not w.is_empty() and w["damage"] == 77 and is_equal_approx(w["windup"], 2.0) and w["slot"] == "melee", "weapon loads with its numbers")
+	check(FileAccess.file_exists(ModMaker.mod_dir("maker_test") + "/weapons/stick.glb") and WeaponDefs.make_model(w) != null, "its model was copied in and loads")
+	maker._pending_file_key = "model"
+	maker.import_file("/etc/hostname")
+	check("can't go in a mod" in maker.status.text, "a file type that isn't allowed is refused")
+
+	# mistakes are explained, not hidden
+	maker.setters["stats/range"].call(11.0)
+	maker.setters["weapon/model"].call("missing.glb")
+	saved = maker.save()
+	check(not saved["ok"] and "model file not found" in maker.status.text, "a broken mod says what is wrong")
+	maker.setters["weapon/model"].call("stick.glb")
+	maker.save()
+
+	# an enemy, tested on its own
+	pick_kind(maker, "enemies")
+	pick_template(maker, "Heavy") if maker.template_option.item_count > 2 else null
+	await frames(2)
+	maker.item_name_edit.text = "Blob"
+	check(not maker.getters["stats/health"].call() is float, "optional settings stay off until you switch them on")
+	maker.save()
+	var played := [false]
+	maker.play_requested.connect(func(): played[0] = true)
+	maker.test_now()
+	check(played[0] and ModMaker.test_enemy == "maker_test/blob", "Test now asks to start with the enemy")
+	var g := await start_with({})
+	var spawner: Node3D = (load("res://scripts/enemy_spawner.gd")).new()
+	g.add_child(spawner)
+	spawner._running = false
+	var entries: Array = spawner.roster(1)
+	check(entries.size() == 1 and entries[0]["def"]["name"] == "Blob", "only that enemy spawns while testing")
+	await stop(g)
+
+	# (starting a game replaces the menu, so come back to a fresh one)
+	menu = (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	await frames(3)
+	maker = menu.mod_maker
+	maker.mod_name_edit.text = "Maker Test"
+	menu.maker_button.pressed.emit()
+	await frames(2)
+	# a character test applies in the real game
+	pick_kind(maker, "characters")
+	pick_template(maker, "Tall Jumper")
+	await frames(2)
+	maker.item_name_edit.text = "Tall Jumper"
+	maker.test_now()
+	check(GameSettings.loadout["character"] == "maker_test/tall_jumper" and ModMaker.test_enemy == "", "Test now selects the character")
+	var chosen := GameSettings.loadout.duplicate()
+	g = await start_with(chosen)
+	check(int(g.get_node("Player").character["air_jumps"]) == 2 and is_equal_approx(g.get_node("Player").size, 1.5), "and the game plays as it")
+	await stop(g)
+	menu = (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	await frames(3)
+	maker = menu.mod_maker
+	maker.mod_name_edit.text = "Maker Test"
+	menu.maker_button.pressed.emit()
+	await frames(2)
+	pick_kind(maker, "characters")
+	pick_template(maker, "Tall Jumper")
+	await frames(2)
+
+	# sharing
+	var zip_path := maker.export()
+	check(zip_path != "" and FileAccess.file_exists(zip_path), "export makes a zip")
+	var reader := ZIPReader.new()
+	reader.open(zip_path)
+	var names := reader.get_files()
+	check("mod.cfg" in names and "characters/tall_jumper.cfg" in names and "weapons/stick.glb" in names, "the zip holds the whole mod (%s)" % [names])
+	reader.close()
+	menu.queue_free()
+	await frames(2)
+	DirAccess.remove_absolute(zip_path)
+	rm_rf(ProjectSettings.globalize_path(ModMaker.mod_dir("maker_test")))
+	ModRegistry.rescan()
+	GameSettings.loadout = {}
+	ModMaker.test_enemy = ""

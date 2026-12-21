@@ -57,6 +57,10 @@ func scenes_for_wave(wave_number: int) -> Array[PackedScene]:
 ## A mod enemy with only=true takes over from the built-in of the same base.
 func roster(wave_number: int) -> Array:
 	var out := []
+	if ModMaker.test_enemy != "":
+		var t := ContentDefs.get_def("enemies", ModMaker.test_enemy)
+		if not t.is_empty():
+			return [{"scene": _scene_for(t["base"]), "def": t, "weight": 1.0}]
 	var replaced := {}
 	for d in ContentDefs.all("enemies").values():
 		if int(d["first_wave"]) <= wave_number and float(d["weight"]) > 0.0:

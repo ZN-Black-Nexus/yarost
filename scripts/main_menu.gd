@@ -10,6 +10,8 @@ const GAME_SCENE := "res://scenes/main.tscn"
 @onready var description: Label = %Description
 @onready var mods_button: Button = %ModsButton
 @onready var mods_menu: Control = $ModsMenu
+@onready var maker_button: Button = %MakerButton
+var mod_maker: ModMakerMenu
 @onready var options_button: Button = %OptionsButton
 @onready var quit_button: Button = %QuitButton
 @onready var options_panel: Control = $OptionsPanel
@@ -26,6 +28,14 @@ func _ready() -> void:
 	UiStyle.heading(%Tagline, 18, UiStyle.DIM)
 	UiStyle.heading(%RunTitle, 26)
 	description.add_theme_color_override("font_color", UiStyle.DIM)
+	ModMaker.test_enemy = ""
+	mod_maker = ModMakerMenu.new()
+	mod_maker.name = "ModMaker"
+	add_child(mod_maker)
+	mod_maker.changed.connect(_fill_all)
+	mod_maker.closed.connect(func(): maker_button.grab_focus())
+	mod_maker.play_requested.connect(start_game)
+	maker_button.pressed.connect(mod_maker.open)
 	_fill_all()
 	play_button.pressed.connect(start_game)
 	mods_button.pressed.connect(mods_menu.open)
