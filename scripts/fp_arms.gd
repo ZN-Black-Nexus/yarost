@@ -24,8 +24,7 @@ static var _mesh_cache := {}
 
 ## Builds the arms. False if the active theme's model cannot provide them.
 func setup() -> bool:
-	var cfg := ConfigFile.new()
-	cfg.load(ThemeLoader.theme_dir() + "/theme.cfg")
+	var cfg := ThemeLoader.config()
 	var model := ThemeLoader.model(str(cfg.get_value("viewmodel", "body", "player/body")))
 	if model == null:
 		return false

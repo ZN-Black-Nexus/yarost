@@ -8,6 +8,9 @@ const BladeTrail := preload("res://scripts/blade_trail.gd")
 
 ## Sword held up and ready.
 const MELEE_REST := [Vector3(0.24, -0.27, -0.48), Vector3(52, 14, -12)]
+## Long weapons (scythes, spears) are carried lower so the head stays in view.
+const LONG_REST := [Vector3(0.36, -0.40, -0.58), Vector3(36, 26, -24)]
+const LONG_LENGTH := 1.2
 ## Each swing: wind-up, mid (forces the arc through the middle of the screen), end.
 const COMBOS := {"combo": [
 	[[Vector3(0.40, -0.04, -0.46), Vector3(68, -45, -55)], [Vector3(0.06, -0.21, -0.64), Vector3(30, 8, -70)], [Vector3(-0.26, -0.34, -0.50), Vector3(-12, 70, -75)]],
@@ -48,6 +51,7 @@ const GRIPS := {
 var arms: Node3D
 var combos: Array = []
 var _def := {}
+var _rest: Array = MELEE_REST
 var combo_step := -1
 ## When set, overrides the left hand's grip (already in camera space), e.g. to grab an enemy.
 var left_override := {}
@@ -70,7 +74,8 @@ func setup(gun: Node3D, melee: Node3D, muzzle: Node3D, melee_def: Dictionary = {
 	for n in [gun, melee, muzzle]:
 		n.get_parent().remove_child(n)
 		add_child(n)
-	_pose(_melee, MELEE_REST)
+	_rest = LONG_REST if float(_def.get("length", 0.8)) > LONG_LENGTH else MELEE_REST
+	_pose(_melee, _rest)
 	arms = FpArms.new()
 	arms.name = "Arms"
 	add_child(arms)
@@ -149,7 +154,7 @@ func swing(speed: float, trail_parent: Node3D) -> void:
 	_to(_swing, _melee, keys[1], 0.045 / speed, Tween.TRANS_LINEAR)
 	_to(_swing, _melee, keys[2], 0.06 / speed, Tween.TRANS_QUAD, Tween.EASE_OUT)
 	_swing.tween_interval(0.08 / speed)  # follow-through hangs for a beat
-	_to(_swing, _melee, MELEE_REST, 0.18 / speed)
+	_to(_swing, _melee, _rest, 0.18 / speed)
 
 ## Extra shove on the whole view for the heavy shot.
 func kick() -> void:
@@ -165,7 +170,7 @@ func whirl(speed: float, trail_parent: Node3D) -> void:
 	_to(_swing, _melee, [Vector3(0.05, -0.22, -0.66), Vector3(22, 0, -90)], 0.05 / speed, Tween.TRANS_LINEAR)
 	_to(_swing, _melee, [Vector3(-0.42, -0.18, -0.42), Vector3(30, 90, -92)], 0.06 / speed, Tween.TRANS_LINEAR)
 	_swing.tween_interval(0.1 / speed)
-	_to(_swing, _melee, MELEE_REST, 0.2 / speed)
+	_to(_swing, _melee, _rest, 0.2 / speed)
 
 ## Execution choreography; the blow lands at `impact` seconds.
 func execute(weapon_id: String, impact: float) -> void:
@@ -179,7 +184,7 @@ func execute(weapon_id: String, impact: float) -> void:
 		_to(_swing, _melee, [Vector3(0.07, -0.28, -0.70), Vector3(10, 10, 55)], 0.16)
 		_to(_swing, _melee, [Vector3(0.52, -0.02, -0.46), Vector3(40, -75, -60)], 0.09, Tween.TRANS_QUAD, Tween.EASE_IN)
 		_swing.tween_interval(0.1)
-		_to(_swing, _melee, MELEE_REST, 0.18)
+		_to(_swing, _melee, _rest, 0.18)
 	else:
 		# Raise the pistol, jam it into their face, fire, ride the recoil.
 		var rest := [_gun.position, _gun.rotation_degrees]

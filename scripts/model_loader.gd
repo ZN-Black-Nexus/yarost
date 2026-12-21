@@ -5,7 +5,7 @@ extends RefCounted
 
 const GLTF_EXTENSIONS: Array[String] = ["glb", "gltf"]
 
-static var _templates := {}  # path -> parsed template (instances are duplicates)
+static var _templates := {}  # path -> PackedScene (null if unreadable)
 
 static func load_scene(path: String) -> Node3D:
 	var ext := path.get_extension().to_lower()
@@ -17,10 +17,11 @@ static func load_scene(path: String) -> Node3D:
 		return null
 	if not _templates.has(path):
 		_templates[path] = _parse_gltf(path)
-	var template: Node3D = _templates[path]
-	return template.duplicate() as Node3D if template else null
+	var template: PackedScene = _templates[path]
+	return template.instantiate() as Node3D if template else null
 
-static func _parse_gltf(path: String) -> Node3D:
+## Parses once into a PackedScene (a resource, so the cache never leaks nodes).
+static func _parse_gltf(path: String) -> PackedScene:
 	if not FileAccess.file_exists(path):
 		return null
 	var doc := GLTFDocument.new()
@@ -29,12 +30,21 @@ static func _parse_gltf(path: String) -> Node3D:
 	if err != OK:
 		push_warning("Could not read model %s (error %d)" % [path, err])
 		return null
-	return doc.generate_scene(state) as Node3D
+	var root := doc.generate_scene(state) as Node3D
+	if root == null:
+		return null
+	_own(root, root)
+	var packed := PackedScene.new()
+	err = packed.pack(root)
+	root.free()
+	return packed if err == OK else null
+
+static func _own(node: Node, owner: Node) -> void:
+	for c in node.get_children():
+		c.owner = owner
+		_own(c, owner)
 
 static func clear_cache() -> void:
-	for t in _templates.values():
-		if t:
-			t.free()
 	_templates.clear()
 
 ## --- Rigs: shared animation sets -------------------------------------------------------------

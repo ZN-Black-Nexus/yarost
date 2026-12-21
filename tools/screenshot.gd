@@ -2,12 +2,23 @@ extends SceneTree
 func _initialize():
 	run.call_deferred()
 func run():
+	if OS.get_environment("SHOT_MODS") == "1":  # load the example mods
+		ModRegistry.extra_dirs = [ProjectSettings.globalize_path("res://examples/mods")]
+		ModRegistry.rescan()
+	var weapon_env := OS.get_environment("SHOT_LOADOUT")  # e.g. melee=dagger/dagger
+	if weapon_env != "":
+		GameSettings.loadout = {weapon_env.get_slice("=", 0): weapon_env.get_slice("=", 1)}
 	if OS.get_environment("SHOT_THEME") != "":
 		ThemeLoader.active_override = OS.get_environment("SHOT_THEME")
 	if OS.get_environment("SHOT_SCENE") != "":
 		var sc: Node = (load("res://scenes/%s.tscn" % OS.get_environment("SHOT_SCENE")) as PackedScene).instantiate()
 		root.add_child(sc)
 		for i in 20: await process_frame
+		if OS.get_environment("SHOT_MODMENU") == "1":
+			sc.mods_menu.open()
+			ModRegistry.extra_dirs = [ProjectSettings.globalize_path("res://examples/mods")]
+			sc.mods_menu.refresh(true)
+			await process_frame
 		if OS.get_environment("SHOT_OPTIONS") == "1":
 			sc.options_panel.open()
 			await process_frame

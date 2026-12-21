@@ -12,7 +12,7 @@ executions keep you alive.
 | Ctrl or C | slide; jump out of it to keep the speed |
 | Left click | attack with the current weapon |
 | 1 / 2 / wheel | gun / melee |
-| F | glory kill a staggered enemy |
+| F | glory kill a staggered enemy (only some can be) |
 | V | first / third person |
 | Right click | special attack: **Blast** (gun: a cone of rounds, knocks you back, 3 s cooldown) or **Whirlwind** (melee: hits all around you, 4 s) |
 | Esc | pause |
@@ -31,6 +31,9 @@ The fourth difficulty. You cannot be damaged and dashes never run out, with run 
 attack speed and swarms 2.5x the normal size. It is for letting off steam, not for challenge.
 
 ## Stagger and glory kills
+
+Only **some** enemies can be glory-killed: about 40% of grunts, 75% of brutes and 15% of crawlers,
+decided when each one spawns. Only those get dazed and marked; the rest fight until they die.
 
 - When an enemy's health falls to the stagger threshold (30% of max, 40% on casual) it is
   **staggered** once: an orange marker appears above it, it slows to 20%, and it stops attacking

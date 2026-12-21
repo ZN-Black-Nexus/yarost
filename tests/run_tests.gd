@@ -55,6 +55,7 @@ func run() -> void:
 		"test_viewmodel": test_viewmodel,
 		"test_mods": test_mods,
 		"test_mods_menu": test_mods_menu,
+		"test_example_mods": test_example_mods,
 		"test_alt_attacks": test_alt_attacks,
 		"test_teardown": test_teardown,
 	}
@@ -1830,4 +1831,40 @@ func test_mods_menu() -> void:
 	ModRegistry.extra_dirs = []
 	rm_rf(MOD_TEST_DIR)
 	ModRegistry.rescan()
+	ThemeLoader.active_override = saved_theme
+
+func test_example_mods() -> void:
+	print("[example mods]")
+	var saved_theme := ThemeLoader.active_override
+	ModRegistry.extra_dirs = [ProjectSettings.globalize_path("res://examples/mods")]
+	GameSettings.disabled_mods = []
+	ModRegistry.rescan()
+	for id in ["giant_scythe", "dagger", "boomstick", "blood_moon"]:
+		var mod := ModRegistry.by_id(id)
+		check(not mod.is_empty() and mod["valid"], "%s is a valid mod %s" % [id, mod.get("problems")])
+	for pair in [["giant_scythe/scythe", "melee"], ["dagger/dagger", "melee"], ["boomstick/boomstick", "gun"]]:
+		GameSettings.loadout = {pair[1]: pair[0]}
+		var g := await with_difficulty("normal")
+		var p = g.get_node("Player")
+		g.get_node("EnemySpawner").queue_free()
+		await seconds(0.2)
+		p.set_weapon(1 if pair[1] == "melee" else 0)
+		await frames(2)
+		p.attack()
+		await seconds(0.2)
+		p.alt_attack()
+		await seconds(0.4)
+		check(p.weapon_def()["id"] == pair[0], "%s can be equipped, attacks and specials run" % pair[0])
+		g.queue_free()
+		await frames(2)
+	ThemeLoader.active_override = "blood_moon"
+	var model := ThemeLoader.enemy_model("basic")
+	check(model != null and model.find_child("AnimationPlayer", true, false) != null, "a theme with base= inherits the base theme's enemies")
+	if model:
+		model.free()
+	check(ThemeLoader.read_info()["env"].get("fog_density") == 0.012 and ThemeLoader.read_info()["fling_corpses"], "own environment over the base theme's settings")
+	GameSettings.loadout = {}
+	ModRegistry.extra_dirs = []
+	ModRegistry.rescan()
+	ModelLoader.clear_cache()
 	ThemeLoader.active_override = saved_theme

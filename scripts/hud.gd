@@ -41,6 +41,7 @@ func set_dash(charges: int, max_charges: int, unlimited: bool = false) -> void:
 
 ## The current weapon's right-click move and how long until it is ready.
 func set_alt(alt_name: String, cooldown: float) -> void:
+	alt_label.visible = alt_name != ""
 	alt_label.text = "%s: %s" % [alt_name, "ready" if cooldown <= 0.0 else "%.1f" % cooldown]
 
 func set_glory_prompt(on: bool) -> void:

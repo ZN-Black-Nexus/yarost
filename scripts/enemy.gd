@@ -190,8 +190,7 @@ func _blow_head_off() -> void:
 	var model := get_node_or_null("Model")
 	if model == null:
 		return
-	var cfg := ConfigFile.new()
-	cfg.load(ThemeLoader.theme_dir() + "/theme.cfg")
+	var cfg := ThemeLoader.config()
 	for sk in model.find_children("*", "Skeleton3D", true, false):
 		var bone: int = sk.find_bone(str(cfg.get_value("execution", "head_bone", "Head")))
 		if bone >= 0:

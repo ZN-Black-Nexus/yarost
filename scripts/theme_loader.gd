@@ -40,13 +40,48 @@ static func list_themes() -> Array[String]:
 			out.append(m["id"])
 	return out
 
+## The built-in pack a theme builds on (`[info] base=`), or "" for a standalone theme.
+static func base_dir(dir: String) -> String:
+	var cfg := ConfigFile.new()
+	cfg.load(dir + "/theme.cfg")
+	var base := str(cfg.get_value("info", "base", ""))
+	if base == "" or not base.is_valid_filename():
+		return ""
+	var path := "%s/%s" % [MODS_DIR, base]
+	return path if path != dir and DirAccess.dir_exists_absolute(path) else ""
+
+## theme.cfg of `dir`, laid over its base theme's so a mod only writes what it changes.
+static func config(dir: String = "") -> ConfigFile:
+	var d := dir if dir != "" else theme_dir()
+	var out := ConfigFile.new()
+	for part in [base_dir(d), d]:
+		if part == "":
+			continue
+		var cfg := ConfigFile.new()
+		if cfg.load(part + "/theme.cfg") != OK:
+			continue
+		for section in cfg.get_sections():
+			for key in cfg.get_section_keys(section):
+				out.set_value(section, key, cfg.get_value(section, key))
+	return out
+
+## Where a theme's asset lives: in the theme itself, else in its base.
+static func find_file(file_name: String, dir: String = "") -> String:
+	var d := dir if dir != "" else theme_dir()
+	for part in [d, base_dir(d)]:
+		if part == "":
+			continue
+		var path := "%s/%s" % [part, file_name]
+		if FileAccess.file_exists(path) or ResourceLoader.exists(path):
+			return path
+	return ""
+
 ## theme.cfg contents with defaults filled in.
 static func read_info(theme_name: String = "") -> Dictionary:
 	return read_info_dir(theme_dir(theme_name), theme_name)
 
 static func read_info_dir(dir: String, theme_name: String = "") -> Dictionary:
-	var cfg := ConfigFile.new()
-	cfg.load(dir + "/theme.cfg")
+	var cfg := config(dir)
 	var raw_env := {}
 	if cfg.has_section("environment"):
 		for k in cfg.get_section_keys("environment"):
@@ -66,8 +101,7 @@ static func read_info_dir(dir: String, theme_name: String = "") -> Dictionary:
 
 ## Gameplay numbers a theme may tune for a slot, from `[gameplay.<slot>]` in theme.cfg.
 static func gameplay(slot: String) -> Dictionary:
-	var cfg := ConfigFile.new()
-	cfg.load(theme_dir() + "/theme.cfg")
+	var cfg := config()
 	var out := {}
 	if cfg.has_section("gameplay." + slot):
 		for k in cfg.get_section_keys("gameplay." + slot):
@@ -81,24 +115,29 @@ static func enemy_model(type_id: String) -> Node3D:
 
 ## Instance of <theme>/<slot>.tscn (e.g. "player/body", "weapons/gun") or null.
 static func model(slot: String) -> Node3D:
-	var dir := theme_dir()
-	for ext in ["tscn", "glb", "gltf"]:
-		var path := "%s/%s.%s" % [dir, slot, ext]
-		if not FileAccess.file_exists(path) and not ResourceLoader.exists(path):
+	var own := theme_dir()
+	for dir in [own, base_dir(own)]:
+		if dir == "":
 			continue
-		var inst := ModelLoader.load_scene(path)
-		if inst == null:
-			push_warning("Theme model failed to load: " + path)
-			return null
-		prepare_model(slot, inst, dir)
-		return inst
+		for ext in ["tscn", "glb", "gltf"]:
+			var path := "%s/%s.%s" % [dir, slot, ext]
+			if not FileAccess.file_exists(path) and not ResourceLoader.exists(path):
+				continue
+			var inst := ModelLoader.load_scene(path)
+			if inst == null:
+				push_warning("Theme model failed to load: " + path)
+				return null
+			prepare_model(slot, inst, dir)
+			return inst
 	return null
 
 ## Loads an image-based texture from the theme folder; works for imported and raw files.
 static func load_texture(file_name: String) -> Texture2D:
 	if file_name == "":
 		return null
-	var path := "%s/%s" % [theme_dir(), file_name]
+	var path := find_file(file_name)
+	if path == "":
+		path = "%s/%s" % [theme_dir(), file_name]
 	if ResourceLoader.exists(path):
 		return load(path) as Texture2D
 	if FileAccess.file_exists(path):
@@ -202,7 +241,7 @@ static func validate_theme_dir(dir: String) -> Array[String]:
 	var info := read_info_dir(dir)
 	for key in ["sky", "ground_texture", "level"]:
 		var file := str(info["env"].get(key, ""))
-		if file != "" and not FileAccess.file_exists("%s/%s" % [dir, file]):
+		if file != "" and find_file(file, dir) == "":
 			problems.append("%s file not found: %s" % [key, file])
 	for key in ["fog_color", "ambient_color", "sun_color", "sky_top_color", "sky_horizon_color", "ground_color"]:
 		if info["env"].has(key) and not (info["env"][key] is Color):

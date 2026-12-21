@@ -1,60 +1,106 @@
-# Making a theme pack
+# Making a mod
 
-Yarost's gameplay never mentions what enemies *are*. Everything visual comes from a **theme pack**:
-a folder in `res://mods/`. Copy `mods/example_blocky/` to start.
+A mod is a **folder, or a .zip of that folder**, containing plain files: `.cfg`, `.glb`/`.gltf`
+(+ `.bin`), `.png`/`.jpg`/`.webp`, `.ogg`/`.wav`, `.txt`/`.md`. You do not need the Godot editor,
+and you do not write code. Anything that could run code (scripts, `.tscn`, `.tres`, `.pck`,
+libraries) makes the whole mod be refused.
 
-## Selecting the active theme
+The examples in `examples/mods/` are complete and small. Copy one.
 
-Edit `mods/active_theme.cfg`:
+## Installing
+
+Open **Mods & Loadout** on the main menu, press **Open mods folder**, drop the folder or zip in,
+press **Rescan**. Choose weapons at the bottom; **Use its theme** switches the look. A `mods`
+folder next to the game executable also works. Mods cannot be changed during play.
+
+Steam Workshop (planned) will deliver these same folders, so there is no second format.
+
+## mod.cfg (required)
 
 ```ini
-[theme]
-active="my_theme"
+[mod]
+id="giant_scythe"      ; lowercase letters, digits, _ ; must be unique
+name="Giant Scythe"
+version="1.0"
+author="you"
+license="CC0-1.0"      ; required. Only ship assets you have the right to share
+api=1                  ; mod format version
+description="..."
 ```
 
-The value is the folder name under `mods/`.
-
-## Folder layout
-
 ```
-mods/my_theme/
-  theme.cfg            info + environment settings (see below)
-  sky.png              optional, equirectangular panorama (2:1 ratio)
-  ground.png           optional, tiling ground texture
-  enemies/
-    basic.tscn         one model per enemy type id
-    heavy.tscn
-    crawler.tscn
+giant_scythe/
+  mod.cfg
+  weapons/             ; any number of weapons
+    scythe.cfg
+    scythe.glb
+  theme.cfg            ; optional: makes the mod a theme too
+  enemies/basic.glb    ; optional theme models
 ```
 
-Anything you leave out falls back to the built-in grey placeholders, so a pack can be partial.
+## Weapons
 
-## theme.cfg
+One `.cfg` per weapon. Every key has a default, so write only what you care about. You give a
+model and numbers; the game supplies the arms and the swing animation.
+
+```ini
+[weapon]
+name="Giant Scythe"
+slot="melee"           ; melee or gun
+model="scythe.glb"     ; next to this file. Leave out to reuse the theme's weapon model
+model_scale=1.0
+blade_axis="-z"        ; which way the model points: -z +z +y -y +x -x (try +y from Blender exports)
+model_offset=Vector3(0, 0, 0)
+
+[stats]
+damage=45              ; 1-500 (per pellet for guns)
+cooldown=0.85          ; seconds, 0.05-10
+range=4.5              ; melee reach, 0.5-12
+arc_degrees=100.0      ; melee: half-width of the swing cone
+knockback=10.0
+
+[melee]
+style="wide"           ; combo (three cuts), stab (quick thrusts), wide (huge sweeps), overhead (slams)
+two_handed=true
+length=1.7             ; visible length: sets the trail; over 1.2 it is carried lower
+off_hand=0.32          ; where the second hand holds, along the handle (+ toward the butt)
+
+[gun]
+speed=170.0
+pellets=1              ; 8 makes a shotgun
+spread_degrees=0.0
+auto_fire=false        ; true: hold to shoot
+recoil=0.0             ; pushes you back
+color=Color(1, 0.85, 0.4, 1)
+
+[special]              ; right click
+type="whirlwind"       ; melee: whirlwind or none. gun: blast or none
+cooldown=6.0
+damage=60              ; whirlwind
+range=5.5              ; whirlwind
+knockback=14.0         ; whirlwind
+pellets=9              ; blast
+spread_degrees=5.0     ; blast
+recoil=14.0            ; blast
+```
+
+Model convention: the hand grip at the origin, the business end along **-Z** (or say otherwise
+with `blade_axis`). Units are metres.
+
+## Themes
+
+A theme changes the look. The easiest kind builds on a built-in one and only writes what differs:
 
 ```ini
 [info]
-name="My Theme"
-description="..."
-author="..."
-license="CC0"            ; assets must be CC0 / CC-BY or similarly free
+name="Blood Moon"
+base="ual"             ; inherit its models, animations and settings
 
-[environment]            ; every key is optional
-sky="sky.png"            ; equirectangular panorama, OR:
-sky_top_color=Color(0.05, 0.05, 0.15, 1)       ; procedural sky from two colours
-sky_horizon_color=Color(0.3, 0.15, 0.3, 1)
-ground_texture="ground.png"
-ground_uv_scale=400.0    ; repeats per 2000-unit ground; 400 = 5-unit tiles
-ground_color=Color(1, 1, 1, 1)                 ; tint
-fog_enabled=true
-fog_color=Color(0.15, 0.1, 0.2, 1)
-fog_density=0.02
-ambient_color=Color(0.3, 0.25, 0.4, 1)
-ambient_energy=0.8
-sun_color=Color(1, 1, 1, 1)
-sun_energy=1.0
-sun_rotation_degrees=Vector3(-50, 30, 0)
-level="level.tscn"       ; extra geometry / a whole arena, see below
-hide_default_ground=true ; remove the built-in 2000x2000 floor (use with level=)
+[environment]
+ground_color=Color(1, 0.45, 0.4, 1)
+
+[gameplay.enemies/basic]
+glory_chance=0.8       ; how often this enemy can be glory-killed (0-1)
 ```
 
 ## Changing the floor and environment
@@ -63,7 +109,7 @@ Three levels, use whichever you need:
 
 1. **Re-skin the default floor**: `ground_texture`, `ground_uv_scale`, `ground_color`.
 2. **Re-light the world**: sky, fog, ambient and sun keys above.
-3. **Bring your own level**: set `level="level.tscn"`. Its root can be any `Node3D` and is added
+3. **Bring your own level**: set `level="level.tscn" (built-in packs only)`. Its root can be any `Node3D` and is added
    to the world as `Level`. Use `StaticBody3D` + collision shapes for anything solid (floors,
    walls, props). If it has its own floor, also set `hide_default_ground=true`.
    - Add a `Marker3D` named **`PlayerSpawn`** anywhere inside it to choose where the player
@@ -76,8 +122,8 @@ and spawn); `mods/example_blocky/` shows props, fog and textures.
 
 ## Enemy models
 
-Enemy type ids are generic: `basic`, `heavy`, `crawler`. A model is a `.tscn` whose root is a
-`Node3D`.
+Enemy type ids are generic: `basic`, `heavy`, `crawler`. A model is a `.glb`/`.gltf` file
+(`.tscn` only for built-in packs).
 
 - **Origin at the feet**, facing **-Z** (Godot's forward). The game positions it inside the
   enemy's collision capsule and turns it toward the player.
@@ -102,39 +148,28 @@ Optional extra enemy animations (also skipped silently when missing):
 
 Missing animations are skipped silently, so a static model works too.
 
-## Using real model packs (FBX / glTF) and animation aliases
+## Animations
 
-Godot imports `.fbx` and `.glb/.gltf` directly. Put the source files anywhere inside your theme
-folder (e.g. `mods/my_theme/source/`), then make a small **wrapper scene** per slot, e.g.
-`enemies/basic.tscn`: a `Node3D` root with your model instanced as a child. Use the wrapper's child
-to fix scale, rotation (models usually face +Z, the game wants -Z, so rotate 180 degrees on Y) and
-height. `mods/quaternius/` is a complete worked example built this way.
-
-Real packs name animations their own way (`SkeletonArmature|Skeleton_Running`). Instead of editing
-the model, map our names to theirs in `theme.cfg`, one section per slot:
+A model can bring its own animations. If they have other names than ours, map them:
 
 ```ini
 [animations.enemies/basic]
-idle="SkeletonArmature|Skeleton_Idle"
 walk="SkeletonArmature|Skeleton_Running"
-attack="SkeletonArmature|Skeleton_Attack"
-death="SkeletonArmature|Skeleton_Death"
-```
-
-The section name is `animations.` plus the slot path (`enemies/<type_id>`, `player/body`,
-`weapons/gun`, `weapons/melee`). Names you do not map (and the model lacks) are skipped. The game
-sets loop modes itself: `idle` and `walk` loop, everything else plays once.
-`ThemeLoader.validate_theme("my_theme")` reports animations that are still missing; for packs that
-simply lack some (no hurt animation, say) that is expected and harmless.
-
-Animations can also be sped up per slot, and a pack can ask for dying enemies to be flung while
-their death animation plays (`fling_corpses=true` under `[info]`):
-
-```ini
 [speeds.enemies/basic]
 attack=2.0
-death=2.2
 ```
+
+**Or bring none at all.** If your character is rigged on the same skeleton as Quaternius'
+Universal Base Characters (CC0), add this and it gets walking, attacking, dying and the rest for
+free:
+
+```ini
+[rig.enemies/basic]
+set="humanoid"
+```
+
+The Mods menu tells you if the skeleton does not match. Static models with no skeleton also work;
+they just do not animate.
 
 ## Player and weapon models
 
@@ -143,9 +178,9 @@ Everything is optional: a missing model keeps the placeholder, a missing animati
 
 | file                     | used for                                   | animations (exact names)                              |
 |--------------------------|--------------------------------------------|-------------------------------------------------------|
-| `player/body.tscn`       | third-person body (hidden in first person) | `idle` `walk` `jump` `shoot` `melee` `hurt` `death` (+ optional `dash`) |
-| `weapons/gun.tscn`       | first-person gun                           | `idle` `attack` `equip`                               |
-| `weapons/melee.tscn`     | first-person melee weapon                  | `idle` `attack` `equip`                               |
+| `player/body.glb`       | third-person body (hidden in first person) | `idle` `walk` `jump` `shoot` `melee` `hurt` `death` (+ optional `dash`) |
+| `weapons/gun.glb`       | first-person gun                           | `idle` `attack` `equip`                               |
+| `weapons/melee.glb`     | first-person melee weapon                  | `idle` `attack` `equip`                               |
 
 How they play: `idle`/`walk`/`jump` follow movement automatically; `shoot`, `melee`, `hurt` and
 `dash` are one-shots that locomotion will not interrupt; `death` plays once and stays. Weapon
@@ -165,10 +200,12 @@ print(ThemeLoader.validate_theme("my_theme"))   # [] means no problems
 
 ## Current limits
 
-- Packs are loaded from `res://mods/`, so they ship inside the game's pack file. Loading packs
-  from outside the game (user folder, Steam Workshop) is a later milestone.
-- There is no scripting API for mods. Packs are assets only.
-- One level per theme for now; there is no level selection or multi-room logic yet.
+- No scripting: mods are data only.
+- Enemy health, speed and damage are not moddable yet, and mods cannot add new enemy types,
+  new special moves, new swing styles or custom sounds.
+- Custom levels (`level="level.tscn"`) work for built-in packs only, since `.tscn` files can carry
+  code.
+- Loadout has one melee and one ranged slot.
 
 ## First-person arms
 
