@@ -1,0 +1,134 @@
+extends Node3D
+## Everything the player sees of themself in first person: both weapon holders and the arms.
+## Sways with movement and mouse look, plays the melee combo, and keeps the hands on the
+## weapons. Weapon holders are posed in camera space.
+
+const FpArms := preload("res://scripts/fp_arms.gd")
+const BladeTrail := preload("res://scripts/blade_trail.gd")
+
+## Sword held up and ready.
+const MELEE_REST := [Vector3(0.24, -0.27, -0.48), Vector3(52, 14, -12)]
+## Each swing: wind-up, mid (forces the arc through the middle of the screen), end.
+const COMBO := [
+	[[Vector3(0.40, -0.04, -0.46), Vector3(68, -45, -55)], [Vector3(0.06, -0.21, -0.64), Vector3(30, 8, -70)], [Vector3(-0.26, -0.34, -0.50), Vector3(-12, 70, -75)]],
+	[[Vector3(-0.24, -0.08, -0.46), Vector3(55, 62, 55)], [Vector3(0.04, -0.22, -0.64), Vector3(30, -8, 75)], [Vector3(0.42, -0.32, -0.50), Vector3(-10, -62, 80)]],
+	[[Vector3(0.14, 0.02, -0.40), Vector3(118, 4, -6)], [Vector3(0.08, -0.10, -0.62), Vector3(35, 4, -4)], [Vector3(0.04, -0.40, -0.62), Vector3(-48, 4, 0)]],
+]
+const COMBO_RESET := 0.9  # seconds without swinging before the combo starts over
+# Grips, in weapon-holder space (see fp_arms.gd).
+const GRIPS := {
+	"gun": {
+		"r": [Vector3(0.0, -0.075, 0.035), Vector3(-0.25, 0.0, -1.0), Vector3(0.0, 1.0, 0.25)],
+		"l": [Vector3(-0.02, -0.1, 0.025), Vector3(0.75, -0.1, -0.65), Vector3(0.0, 1.0, 0.25)],
+	},
+	"melee": {
+		"r": [Vector3(0.0, 0.0, -0.01), Vector3(-0.6, -0.8, 0.0), Vector3(0.0, 0.0, -1.0)],
+		"l": [Vector3(0.0, 0.0, 0.09), Vector3(0.6, -0.8, 0.0), Vector3(0.0, 0.0, -1.0)],
+	},
+}
+
+var arms: Node3D
+var combo_step := -1
+## When set, overrides the left hand's grip (already in camera space), e.g. to grab an enemy.
+var left_override := {}
+var _gun: Node3D
+var _melee: Node3D
+var _combo_left := 0.0
+var _swing: Tween
+var _bob := 0.0
+var _sway := Vector3.ZERO
+var _tilt := Vector3.ZERO
+var _look := Vector2.ZERO
+
+## Takes over the existing weapon holders (children of `pivot`) so they sway with the arms.
+func setup(gun: Node3D, melee: Node3D, muzzle: Node3D) -> void:
+	name = "ViewRig"
+	_gun = gun
+	_melee = melee
+	for n in [gun, melee, muzzle]:
+		n.get_parent().remove_child(n)
+		add_child(n)
+	_pose(_melee, MELEE_REST)
+	arms = FpArms.new()
+	arms.name = "Arms"
+	add_child(arms)
+	if not arms.setup():
+		arms.queue_free()
+		arms = null
+
+func add_look(relative: Vector2) -> void:
+	_look += relative
+
+## Called each frame: velocity in the player's local space, and which weapon is out.
+func animate(delta: float, local_velocity: Vector3, grounded: bool, weapon_id: String) -> void:
+	_combo_left -= delta
+	var flat := Vector2(local_velocity.x, local_velocity.z).length()
+	if grounded and flat > 1.0:
+		_bob += delta * minf(flat, 14.0) * 1.1
+	var moving := 1.0 if grounded and flat > 1.0 else 0.0
+	var bob := Vector3(cos(_bob) * 0.012, -absf(sin(_bob)) * 0.014, 0.0) * moving
+	var lag := Vector3(-local_velocity.x * 0.0022 - _look.x * 0.0005, _look.y * 0.0005, -local_velocity.z * 0.0014)
+	_look = _look.lerp(Vector2.ZERO, minf(1.0, 12.0 * delta))
+	_sway = _sway.lerp(lag.limit_length(0.07), minf(1.0, 12.0 * delta))
+	_tilt = _tilt.lerp(Vector3(0, 0, -local_velocity.x * 0.007), minf(1.0, 10.0 * delta))
+	if _sway.length() < 0.0005 and flat < 0.1:
+		_sway = Vector3.ZERO
+		_tilt = Vector3.ZERO
+	position = _sway + bob
+	rotation = _tilt
+	_update_arms(weapon_id)
+
+func _update_arms(weapon_id: String) -> void:
+	if arms == null or not visible:
+		return
+	var holder := _melee if weapon_id == "melee" else _gun
+	arms.visible = holder.visible
+	if not holder.visible:
+		return
+	var grips: Dictionary = GRIPS.get(weapon_id, GRIPS["gun"])
+	arms.reach("r", grip_on(holder, grips["r"]))
+	arms.reach("l", left_override if not left_override.is_empty() else grip_on(holder, grips["l"]))
+
+static func grip_on(holder: Node3D, g: Array) -> Dictionary:
+	var t := holder.transform
+	return {"point": t * (g[0] as Vector3), "fingers": t.basis * (g[1] as Vector3), "thumb": t.basis * (g[2] as Vector3)}
+
+static func _pose(node: Node3D, key: Array) -> void:
+	node.position = key[0]
+	node.quaternion = _quat(key[1])
+
+static func _quat(degrees: Vector3) -> Quaternion:
+	return Quaternion.from_euler(degrees * PI / 180.0)
+
+func _to(tween: Tween, node: Node3D, key: Array, time: float, trans: int = Tween.TRANS_SINE, ease: int = Tween.EASE_IN_OUT) -> void:
+	tween.tween_property(node, "position", key[0], time).set_trans(trans).set_ease(ease)
+	tween.parallel().tween_property(node, "quaternion", _quat(key[1]), time).set_trans(trans).set_ease(ease)
+
+## The next swing of the three-hit combo. `speed` shortens it on fast difficulties.
+func swing(speed: float, trail_parent: Node3D) -> void:
+	combo_step = (combo_step + 1) % COMBO.size() if _combo_left > 0.0 else 0
+	_combo_left = COMBO_RESET
+	var keys: Array = COMBO[combo_step]
+	if _swing and _swing.is_valid():
+		_swing.kill()
+	_swing = create_tween()
+	_to(_swing, _melee, keys[0], 0.05 / speed, Tween.TRANS_QUAD, Tween.EASE_OUT)
+	_swing.tween_callback(_start_trail.bind(speed, trail_parent))
+	_to(_swing, _melee, keys[1], 0.045 / speed, Tween.TRANS_LINEAR)
+	_to(_swing, _melee, keys[2], 0.06 / speed, Tween.TRANS_QUAD, Tween.EASE_OUT)
+	_swing.tween_interval(0.08 / speed)  # follow-through hangs for a beat
+	_to(_swing, _melee, MELEE_REST, 0.18 / speed)
+
+## Draws the sword back and keeps it there; used by the execution.
+func windup(key: Array, time: float) -> void:
+	if _swing and _swing.is_valid():
+		_swing.kill()
+	_swing = create_tween()
+	_to(_swing, _melee, key, time, Tween.TRANS_QUAD, Tween.EASE_OUT)
+
+func _start_trail(speed: float, parent: Node3D) -> void:
+	var trail := BladeTrail.new()
+	trail.name = "SlashArc"
+	trail.blade = _melee
+	trail.time_scale = speed
+	parent.add_child(trail)

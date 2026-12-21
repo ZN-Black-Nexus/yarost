@@ -52,6 +52,7 @@ func run() -> void:
 	"test_spawner_waves": test_spawner_waves,
 		"test_game_over_and_restart": test_game_over_and_restart,
 		"test_menus": test_menus,
+		"test_viewmodel": test_viewmodel,
 		"test_teardown": test_teardown,
 	}
 	for n in all:
@@ -452,9 +453,11 @@ func test_juice() -> void:
 	p._attack_cd = 0.0
 	p.trauma = 0.0
 	var hits: int = p.melee()
-	check(hits == 1 and p.pivot.get_node_or_null("SlashArc") != null, "melee swing draws a slash arc")
+	check(hits == 1, "melee swing connects")
 	check(Engine.time_scale < 0.5, "melee hit triggers a hit-stop (%.2f)" % Engine.time_scale)
 	check(p.trauma > 0.4, "melee hit shakes the screen hard (%.2f)" % p.trauma)
+	await create_timer(0.14, true, false, true).timeout
+	check(p.pivot.get_node_or_null("SlashArc") != null, "the blade leaves a slash trail")
 	await seconds(0.4)
 	check(Engine.time_scale == 1.0, "hit-stop ends")
 	# spark on bullet impact
@@ -623,6 +626,53 @@ func test_ual_theme() -> void:
 	check(p._body_ap.current_animation == "Sword_Attack" and p._body_ap.get_playing_speed() > 2.0, "fast sword swing")
 	m.queue_free()
 	ThemeLoader.active_override = ""
+	await frames(2)
+
+func test_viewmodel() -> void:
+	print("[first-person viewmodel]")
+	var saved := ThemeLoader.active_override
+	ThemeLoader.active_override = "ual"
+	var m := await with_difficulty("normal")
+	var p = m.get_node("Player")
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.3)
+	var vm = p.viewmodel
+	var arms = vm.arms
+	check(arms != null and arms.skeleton != null, "humanoid theme gives first-person arms")
+	var grip: Vector3 = p.gun_model.global_transform * (vm.GRIPS["gun"]["r"][0] as Vector3)
+	check(arms.hand_position("r").distance_to(grip) < 0.14, "right hand is on the gun grip (%.3f)" % arms.hand_position("r").distance_to(grip))
+	var shown := 0
+	for mi in arms.find_children("*", "MeshInstance3D", true, false):
+		if mi.visible:
+			shown += 1
+	check(shown >= 1, "arm mesh is visible")
+	# melee combo: three different swings, then it restarts; hands follow the sword
+	p.set_weapon(1)
+	await frames(2)
+	var steps := []
+	for i in 4:
+		p._attack_cd = 0.0
+		p.melee()
+		steps.append(vm.combo_step)
+		await seconds(0.1)
+		var at: Vector3 = p.melee_model.global_transform * (vm.GRIPS["melee"]["r"][0] as Vector3)
+		check(arms.hand_position("r").distance_to(at) < 0.16, "swing %d: hand stays on the sword (%.3f)" % [i, arms.hand_position("r").distance_to(at)])
+		await seconds(0.4)
+	check(steps == [0, 1, 2, 0], "consecutive swings chain as a combo: %s" % [steps])
+	await seconds(1.0)
+	p._attack_cd = 0.0
+	p.melee()
+	check(vm.combo_step == 0, "a pause resets the combo")
+	p.set_first_person(false)
+	await frames(2)
+	check(not vm.visible, "arms and weapons hidden in third person")
+	m.queue_free()
+	await frames(2)
+	ThemeLoader.active_override = "default"
+	m = await with_difficulty("normal")
+	check(m.get_node("Player").viewmodel.arms == null, "a theme without a skeleton just shows the weapon")
+	m.queue_free()
+	ThemeLoader.active_override = saved
 	await frames(2)
 
 func test_input_map() -> void:

@@ -68,6 +68,7 @@ var _glory_left := 0.0
 var _glory_prompt := false
 var trauma := 0.0
 var _fov_kick := 0.0
+var viewmodel: Node3D
 var _gun_base_pos := Vector3.ZERO
 var _gun_base_rot := Vector3.ZERO
 var _dash_dir := Vector3.ZERO
@@ -104,6 +105,10 @@ func _ready() -> void:
 	_gun_base_pos = gun_model.position
 	_gun_base_rot = gun_model.rotation
 	_apply_theme_models()
+	viewmodel = preload("res://scripts/viewmodel.gd").new()
+	pivot.add_child(viewmodel)
+	viewmodel.setup(gun_model, melee_model, muzzle)
+	_apply_view()
 	set_mouse_captured(true)
 	# HUD is a sibling that readies after us; wait one frame before first update.
 	await get_tree().process_frame
@@ -199,6 +204,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		rotate_y(-event.relative.x * GameSettings.mouse_sensitivity)
 		pivot.rotate_x(-event.relative.y * GameSettings.mouse_sensitivity)
 		pivot.rotation.x = clampf(pivot.rotation.x, deg_to_rad(-89.0), deg_to_rad(89.0))
+		viewmodel.add_look(event.relative)
 
 func set_weapon(index: int) -> void:
 	if dead or index == weapon or index < 0 or index >= WEAPONS.size():
@@ -220,6 +226,7 @@ func _apply_view() -> void:
 	gun_model.visible = first_person and WEAPONS[weapon] == "gun"
 	melee_model.visible = first_person and WEAPONS[weapon] == "melee"
 	body_model.visible = not first_person
+	viewmodel.visible = first_person
 	_update_camera()
 
 ## Third-person camera sits behind the pivot but never sinks below the ground.
@@ -239,6 +246,7 @@ func _process(delta: float) -> void:
 	if not first_person:
 		_update_camera()
 	_update_shake(delta)
+	viewmodel.animate(delta, global_transform.basis.inverse() * velocity, is_on_floor(), WEAPONS[weapon])
 
 ## Screen shake ("trauma" model: shake grows with the square of trauma and decays quickly) and
 ## field-of-view kicks. Uses camera offsets, so it never fights aiming or the third-person rig.
@@ -286,8 +294,7 @@ func melee() -> int:
 		hits += 1
 	_body_oneshot("melee")
 	if not _weapon_anim("melee", "attack"):
-		_swing_animation()  # no themed animation: built-in placeholder swing
-	_slash_effect()
+		viewmodel.swing(attack_speed, pivot)  # no themed animation: built-in combo
 	add_trauma(0.18)
 	Sfx.play(self, "swing", -2.0)
 	if hits > 0:
@@ -322,31 +329,6 @@ func _gun_recoil() -> void:
 	var tween := create_tween().set_parallel(true)
 	tween.tween_property(gun_model, "position", _gun_base_pos, 0.13)
 	tween.tween_property(gun_model, "rotation", _gun_base_rot, 0.13)
-
-## A bright streak sweeping across the view for melee swings.
-func _slash_effect() -> void:
-	var slash := MeshInstance3D.new()
-	slash.name = "SlashArc"
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(2.0, 0.05, 0.05)
-	slash.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1, 1, 1, 0.95)
-	slash.material_override = mat
-	slash.position = Vector3(0, -0.05, -1.4)
-	slash.rotation.z = deg_to_rad(-65.0)
-	pivot.add_child(slash)
-	var tween := create_tween().set_parallel(true)
-	tween.tween_property(slash, "rotation:z", deg_to_rad(65.0), 0.13)
-	tween.tween_property(mat, "albedo_color:a", 0.0, 0.16)
-	tween.chain().tween_callback(slash.queue_free)
-
-func _swing_animation() -> void:
-	var tween := create_tween()
-	melee_model.rotation.x = deg_to_rad(-70.0)
-	tween.tween_property(melee_model, "rotation:x", 0.0, 0.25)
 
 func shoot() -> void:
 	_body_oneshot("shoot")
@@ -509,7 +491,7 @@ func try_glory_kill() -> bool:
 	stop.y = global_position.y
 	_body_oneshot("melee")
 	if not _weapon_anim("melee", "attack"):
-		_swing_animation()
+		viewmodel.swing(attack_speed, pivot)
 	var tween := create_tween()
 	tween.tween_property(self, "global_position", stop, GLORY_LUNGE_TIME)
 	tween.tween_callback(func():

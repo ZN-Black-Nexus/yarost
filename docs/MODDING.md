@@ -169,3 +169,19 @@ print(ThemeLoader.validate_theme("my_theme"))   # [] means no problems
   from outside the game (user folder, Steam Workshop) is a later milestone.
 - There is no scripting API for mods. Packs are assets only.
 - One level per theme for now; there is no level selection or multi-room logic yet.
+
+## First-person arms
+
+If the theme's `player/body` model is a skinned humanoid, first person shows its arms, cut out of
+the mesh and posed by IK so they hold the weapons. No extra assets are needed. Bone names default
+to `upperarm_r`, `lowerarm_r`, `hand_r` (and `_l`), with the hands in a T-pose, thumbs forward.
+
+```ini
+[viewmodel]
+body="player/body"          ; model to take the arms from
+arm_r=["upperarm_r", "lowerarm_r", "hand_r"]
+arm_l=["upperarm_l", "lowerarm_l", "hand_l"]
+fist_anim="Idle"            ; finger pose is copied from the first frame of this animation
+```
+
+A model without those bones simply shows the weapon with no arms.
