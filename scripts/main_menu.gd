@@ -6,6 +6,8 @@ const GAME_SCENE := "res://scenes/main.tscn"
 @onready var difficulty_option: OptionButton = $Center/VBox/DifficultyOption
 @onready var difficulty_desc: Label = $Center/VBox/DifficultyDesc
 @onready var theme_option: OptionButton = $Center/VBox/ThemeOption
+@onready var mods_button: Button = $Center/VBox/ModsButton
+@onready var mods_menu: Control = $ModsMenu
 @onready var options_button: Button = $Center/VBox/OptionsButton
 @onready var quit_button: Button = $Center/VBox/QuitButton
 @onready var options_panel: Control = $OptionsPanel
@@ -16,6 +18,9 @@ func _ready() -> void:
 	_fill_difficulties()
 	_fill_themes()
 	play_button.pressed.connect(start_game)
+	mods_button.pressed.connect(mods_menu.open)
+	mods_menu.changed.connect(_fill_themes)
+	mods_menu.closed.connect(func(): mods_button.grab_focus())
 	options_button.pressed.connect(options_panel.open)
 	quit_button.pressed.connect(func(): get_tree().quit())
 	difficulty_option.item_selected.connect(_on_difficulty)

@@ -54,6 +54,7 @@ func run() -> void:
 		"test_menus": test_menus,
 		"test_viewmodel": test_viewmodel,
 		"test_mods": test_mods,
+		"test_mods_menu": test_mods_menu,
 		"test_alt_attacks": test_alt_attacks,
 		"test_teardown": test_teardown,
 	}
@@ -1762,4 +1763,71 @@ func test_mods() -> void:
 	rm_rf(ModRegistry.CACHE_DIR)
 	ModRegistry.rescan()
 	ModelLoader.clear_cache()
+	ThemeLoader.active_override = saved_theme
+
+func test_mods_menu() -> void:
+	print("[mods menu]")
+	rm_rf(MOD_TEST_DIR)
+	var saved_path := GameSettings.path
+	var saved_theme := ThemeLoader.active_override
+	GameSettings.path = "user://mods_menu_test.cfg"
+	DirAccess.remove_absolute(GameSettings.path)
+	GameSettings.disabled_mods = []
+	GameSettings.loadout = {}
+	write_text(MOD_TEST_DIR + "/club_mod/mod.cfg", mod_cfg("club_mod"))
+	write_text(MOD_TEST_DIR + "/club_mod/weapons/club.cfg", '[weapon]\nname="Big Club"\nslot="melee"\n')
+	write_text(MOD_TEST_DIR + "/club_mod/theme.cfg", '[info]\nname="Club Land"\n')
+	write_text(MOD_TEST_DIR + "/broken_mod/mod.cfg", '[mod]\nid="broken_mod"\n')
+	ModRegistry.extra_dirs = [MOD_TEST_DIR]
+	var menu: Control = (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(menu)
+	await frames(2)
+	var mm: Control = menu.mods_menu
+	check(not mm.visible, "mods menu is closed at first")
+	menu.mods_button.pressed.emit()
+	await frames(2)
+	check(mm.visible and mm.list.item_count == 2, "Mods button opens it and lists both mods")
+	var find := func(word: String) -> int:
+		for i in mm.list.item_count:
+			if word in mm.list.get_item_text(i):
+				return i
+		return -1
+	mm.list.select(find.call("broken"))
+	mm._show_details()
+	check("Problems" in mm.details.text and mm.toggle_button.disabled, "a broken mod shows why and cannot be enabled")
+	mm.list.select(find.call("Club"))
+	mm._show_details()
+	check("Big Club" in mm.details.text and mm.toggle_button.text == "Disable", "details list what the mod contains")
+	var melee: OptionButton = mm.loadout_options["melee"]
+	var idx := -1
+	for i in melee.item_count:
+		if melee.get_item_text(i) == "Big Club":
+			idx = i
+	check(idx >= 0, "its weapon is offered in the loadout")
+	melee.select(idx)
+	melee.item_selected.emit(idx)
+	check(WeaponDefs.selected("melee")["name"] == "Big Club", "choosing it sets the loadout")
+	mm.theme_button.pressed.emit()
+	check(GameSettings.theme == "club_mod" and str(menu.theme_option.get_item_metadata(menu.theme_option.selected)) == "club_mod", "its theme can be picked, and the dropdown follows")
+	mm.toggle_button.pressed.emit()
+	await frames(2)
+	check(not ModRegistry.is_enabled("club_mod") and WeaponDefs.selected("melee")["id"] == "sword" and GameSettings.theme != "club_mod", "disabling removes its weapon and theme")
+	GameSettings.disabled_mods = []
+	GameSettings.load_settings()
+	check(GameSettings.disabled_mods == ["club_mod"], "the choice is saved")
+	mm.back_button.pressed.emit()
+	check(not mm.visible, "Back closes it")
+	menu.queue_free()
+	var game := await with_difficulty("normal")
+	check(game.find_child("ModsMenu", true, false) == null, "no mod menu during play (game scene and pause menu)")
+	game.queue_free()
+	await frames(2)
+	DirAccess.remove_absolute(GameSettings.path)
+	GameSettings.path = saved_path
+	GameSettings.disabled_mods = []
+	GameSettings.loadout = {}
+	GameSettings.theme = ""
+	ModRegistry.extra_dirs = []
+	rm_rf(MOD_TEST_DIR)
+	ModRegistry.rescan()
 	ThemeLoader.active_override = saved_theme
