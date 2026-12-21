@@ -228,7 +228,18 @@ static func _validate_models(models_dir: String, required: Array[String], proble
 		if inst == null:
 			problems.append("%s/%s: cannot load" % [folder, f])
 			continue
-		prepare_model("%s/%s" % [folder, f.get_basename()], inst, dir)
+		var slot := "%s/%s" % [folder, f.get_basename()]
+		var rig_cfg := ConfigFile.new()
+		rig_cfg.load(dir + "/theme.cfg")
+		var rig := str(rig_cfg.get_value("rig." + slot, "set", ""))
+		if rig != "":
+			if not ModelLoader.rig_exists(rig):
+				problems.append("%s: unknown rig set '%s'" % [slot, rig])
+			else:
+				var missing := ModelLoader.missing_bones(inst, rig)
+				if missing.size() > 0:
+					problems.append("%s: skeleton does not match the '%s' rig (missing %d bones, e.g. %s)" % [slot, rig, missing.size(), missing[0]])
+		prepare_model(slot, inst, dir)
 		var ap := inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		if ap == null:
 			problems.append("%s/%s: no AnimationPlayer (animations will be skipped)" % [folder, f])

@@ -108,7 +108,7 @@ static func attach_rig(inst: Node, set_name: String) -> bool:
 		ap.name = "AnimationPlayer"
 		inst.add_child(ap)
 		ap.root_node = NodePath("..")
-	var target := ap.get_animation_library("")
+	var target: AnimationLibrary = ap.get_animation_library("") if ap.has_animation_library("") else null
 	if target == null:
 		target = AnimationLibrary.new()
 		ap.add_animation_library("", target)

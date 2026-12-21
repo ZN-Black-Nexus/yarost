@@ -155,7 +155,8 @@ static func _inspect(entry: String) -> Dictionary:
 			problems.append("mod.cfg is missing %s" % key)
 	if m["api"] != GameInfo.MOD_API:
 		problems.append("made for mod api %d, this game uses %d" % [m["api"], GameInfo.MOD_API])
-	for f in DirAccess.get_files_at(dir + "/weapons"):
+	var weapon_files := DirAccess.get_files_at(dir + "/weapons") if DirAccess.dir_exists_absolute(dir + "/weapons") else PackedStringArray()
+	for f in weapon_files:
 		if f.ends_with(".cfg"):
 			var d := WeaponDefs.parse("%s/weapons/%s" % [dir, f], "%s/%s" % [id, f.get_basename()], dir)
 			var wp := WeaponDefs.validate(d) if not d.is_empty() else ["%s: cannot be read" % f]

@@ -53,6 +53,7 @@ func run() -> void:
 		"test_game_over_and_restart": test_game_over_and_restart,
 		"test_menus": test_menus,
 		"test_viewmodel": test_viewmodel,
+		"test_mods": test_mods,
 		"test_alt_attacks": test_alt_attacks,
 		"test_teardown": test_teardown,
 	}
@@ -1540,3 +1541,225 @@ func test_teardown() -> void:
 	m.queue_free()
 	await frames(3)
 	check(not is_instance_valid(m), "scene teardown with live enemies is clean")
+
+# ---------------------------------------------------------------------------------------------
+# Mods: built on disk exactly like a modder would ship them.
+
+const MOD_TEST_DIR := "user://mods_test"
+
+func write_text(path: String, text: String) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+
+func write_box_glb(path: String, size: Vector3) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var root := Node3D.new()
+	var mi := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	mi.mesh = box
+	root.add_child(mi)
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	doc.append_from_scene(root, state)
+	doc.write_to_filesystem(state, ProjectSettings.globalize_path(path))
+	root.free()
+
+func rm_rf(path: String) -> void:
+	if not DirAccess.dir_exists_absolute(path):
+		return
+	for f in DirAccess.get_files_at(path):
+		DirAccess.remove_absolute(path + "/" + f)
+	for d in DirAccess.get_directories_at(path):
+		rm_rf(path + "/" + d)
+	DirAccess.remove_absolute(path)
+
+func mod_cfg(id: String, extra: String = "") -> String:
+	return '[mod]\nid="%s"\nname="%s"\nversion="1.0"\nauthor="Test"\nlicense="CC0-1.0"\napi=%d\n%s' % [id, id.capitalize(), GameInfo.MOD_API, extra]
+
+func test_mods() -> void:
+	print("[mods: format, loading, safety]")
+	rm_rf(MOD_TEST_DIR)
+	var saved_theme := ThemeLoader.active_override
+	ModRegistry.extra_dirs = [MOD_TEST_DIR]
+	GameSettings.disabled_mods = []
+	GameSettings.loadout = {}
+	# --- a weapon mod with its own model (blade along +Y, as most modelling tools export it)
+	var scythe := MOD_TEST_DIR + "/giant_scythe"
+	write_text(scythe + "/mod.cfg", mod_cfg("giant_scythe"))
+	write_text(scythe + "/weapons/scythe.cfg", '[weapon]\nname="Giant Scythe"\nslot="melee"\nmodel="scythe.glb"\nblade_axis="+y"\n[stats]\ndamage=40\nrange=4.5\narc_degrees=110.0\ncooldown=0.9\nknockback=9.0\n[melee]\nstyle="wide"\ntwo_handed=true\nlength=2.2\n')
+	write_box_glb(scythe + "/weapons/scythe.glb", Vector3(0.1, 2.0, 0.1))
+	write_text(MOD_TEST_DIR + "/tiny_dagger/mod.cfg", mod_cfg("tiny_dagger"))
+	write_text(MOD_TEST_DIR + "/tiny_dagger/weapons/dagger.cfg", '[weapon]\nname="Dagger"\nslot="melee"\n[stats]\ndamage=12\nrange=1.6\ncooldown=0.22\n[melee]\nstyle="stab"\ntwo_handed=false\nlength=0.35\n[special]\ntype="none"\n')
+	write_text(MOD_TEST_DIR + "/scatter/mod.cfg", mod_cfg("scatter"))
+	write_text(MOD_TEST_DIR + "/scatter/weapons/shotgun.cfg", '[weapon]\nname="Scatter"\nslot="gun"\n[stats]\ndamage=6\ncooldown=0.7\n[gun]\npellets=8\nspread_degrees=6.0\nauto_fire=false\nrecoil=6.0\ncolor=Color(0.4, 1, 0.5, 1)\n')
+	ModRegistry.rescan()
+	var m := ModRegistry.by_id("giant_scythe")
+	check(not m.is_empty() and m["valid"], "folder mod is found and valid %s" % [m.get("problems")])
+	check(WeaponDefs.get_def("giant_scythe/scythe").get("range") == 4.5, "its weapon is registered")
+	check(WeaponDefs.ids_for_slot("melee").has("tiny_dagger/dagger") and WeaponDefs.ids_for_slot("gun").has("scatter/shotgun"), "other weapon mods too")
+	check(WeaponDefs.ids_for_slot("melee").has("sword") and WeaponDefs.ids_for_slot("gun").has("pistol"), "built-in weapons are still there")
+
+	# --- the weapon works in the game
+	GameSettings.loadout = {"melee": "giant_scythe/scythe", "gun": "scatter/shotgun"}
+	var g := await with_difficulty("normal")
+	var p = g.get_node("Player")
+	g.get_node("EnemySpawner").queue_free()
+	await seconds(0.3)
+	check(p.melee_def["name"] == "Giant Scythe" and p.gun_def["name"] == "Scatter", "player takes the loadout")
+	check(p.melee_model.find_child("Weapon", true, false) != null, "the mod's own model is in the player's hand")
+	var tip: Node3D = p.melee_model.find_child("Weapon", true, false).get_child(0)
+	check(absf((tip.global_transform.basis * Vector3(0, 1, 0)).dot(-p.melee_model.global_transform.basis.z) ) > 0.99, "blade_axis +y was turned to point along the weapon's -Z")
+	p.set_weapon(1)
+	await frames(2)
+	check(g.get_node("HUD/WeaponLabel").text == "Weapon: Giant Scythe", "HUD shows the mod weapon's name")
+	var reachable := make_enemy(g, Vector3(0, 1, -4.2))
+	await seconds(0.3)
+	p._attack_cd = 0.0
+	p.attack()
+	check(reachable.health <= 0, "scythe reaches 4.2 units (the sword stops at 2.5)")
+	var cd_before: float = p._attack_cd
+	check(is_equal_approx(cd_before, 0.9), "scythe uses its own cooldown (%.2f)" % cd_before)
+	await seconds(0.5)
+	p.set_weapon(0)
+	await frames(2)
+	var target := make_enemy(g, Vector3(0, 1, -9))
+	target.health = 500
+	await frames(3)
+	p._attack_cd = 0.0
+	var n0 := get_nodes_in_group("bullets").size()
+	p.shoot()
+	check(get_nodes_in_group("bullets").size() - n0 == 8, "shotgun fires 8 pellets")
+	await seconds(0.4)
+	check(target.health < 500 and target.health >= 500 - 8 * 6, "pellets hit for 6 each (%d dmg)" % (500 - target.health))
+	g.queue_free()
+	await frames(2)
+
+	# --- dagger: short, quick, no special
+	GameSettings.loadout = {"melee": "tiny_dagger/dagger"}
+	g = await with_difficulty("normal")
+	p = g.get_node("Player")
+	g.get_node("EnemySpawner").queue_free()
+	await seconds(0.3)
+	check(p.melee_def["special"] == "none" and not p.melee_model.find_child("Weapon", true, false), "dagger: no special, no model of its own -> theme/placeholder model")
+	p.set_weapon(1)
+	var out_of_reach := make_enemy(g, Vector3(0, 1, -2.3))
+	await seconds(0.3)
+	p._attack_cd = 0.0
+	p.melee()
+	check(out_of_reach.health == 30, "dagger does not reach 2.3 units")
+	check(not p.alt_attack(), "a weapon with no special has no right-click move")
+	g.queue_free()
+	await frames(2)
+
+	# --- zips: nested folder, as most archive tools produce
+	var zip_path := MOD_TEST_DIR + "/zipped.zip"
+	var packer := ZIPPacker.new()
+	packer.open(ProjectSettings.globalize_path(zip_path))
+	packer.start_file("zipped_mod/mod.cfg")
+	packer.write_file(mod_cfg("zipped_mod").to_utf8_buffer())
+	packer.close_file()
+	packer.start_file("zipped_mod/weapons/club.cfg")
+	packer.write_file('[weapon]\nname="Club"\nslot="melee"\n[stats]\ndamage=30\n'.to_utf8_buffer())
+	packer.close_file()
+	packer.close()
+	ModRegistry.rescan()
+	check(not ModRegistry.by_id("zipped_mod").is_empty() and ModRegistry.by_id("zipped_mod")["valid"], "a zipped mod is found and valid")
+	check(WeaponDefs.get_def("zipped_mod/club").get("damage") == 30, "weapons inside a zip load")
+
+	# --- refused: code, bad ids, broken weapons, wrong api, path tricks
+	write_text(MOD_TEST_DIR + "/evil_script/mod.cfg", mod_cfg("evil_script"))
+	write_text(MOD_TEST_DIR + "/evil_script/payload.gd", "extends Node\nfunc _ready(): OS.alert('x')")
+	write_text(MOD_TEST_DIR + "/evil_scene/mod.cfg", mod_cfg("evil_scene"))
+	write_text(MOD_TEST_DIR + "/evil_scene/enemies/basic.tscn", "[gd_scene]")
+	write_text(MOD_TEST_DIR + "/Bad Id/mod.cfg", mod_cfg("Bad Id"))
+	write_text(MOD_TEST_DIR + "/old_api/mod.cfg", mod_cfg("old_api").replace("api=%d" % GameInfo.MOD_API, "api=0"))
+	write_text(MOD_TEST_DIR + "/silly_weapon/mod.cfg", mod_cfg("silly_weapon"))
+	write_text(MOD_TEST_DIR + "/silly_weapon/weapons/bad.cfg", '[weapon]\nslot="melee"\n[stats]\nrange=999.0\ndamage=0\n[melee]\nstyle="banana"\n')
+	write_text(MOD_TEST_DIR + "/ual/mod.cfg", mod_cfg("ual"))
+	write_text(MOD_TEST_DIR + "/no_manifest/readme.txt", "hello")
+	var bad_zip := MOD_TEST_DIR + "/traversal.zip"
+	packer = ZIPPacker.new()
+	packer.open(ProjectSettings.globalize_path(bad_zip))
+	packer.start_file("../escape.cfg")
+	packer.write_file("x".to_utf8_buffer())
+	packer.close_file()
+	packer.close()
+	ModRegistry.rescan()
+	var problems := func(id: String) -> String:
+		for mod in ModRegistry.all_mods():
+			if mod["id"] == id or mod["source"] == id:
+				return " | ".join(mod["problems"]) if not mod["valid"] else "VALID"
+		return "MISSING"
+	check("not allowed" in problems.call("evil_script"), "a mod containing a .gd script is refused (%s)" % problems.call("evil_script"))
+	check("not allowed" in problems.call("evil_scene"), "a mod containing a .tscn is refused")
+	check(problems.call("Bad Id") != "VALID", "a malformed id is refused")
+	check("api" in problems.call("old_api"), "a mod for another api version is refused")
+	check("range" in problems.call("silly_weapon") and "style" in problems.call("silly_weapon"), "out-of-range weapon numbers are reported (%s)" % problems.call("silly_weapon"))
+	check("already used" in problems.call("ual"), "a mod cannot take a built-in pack's id")
+	check("no mod.cfg" in problems.call("no_manifest"), "a folder without mod.cfg is reported")
+	check("unsafe path" in problems.call("traversal.zip"), "a zip with ../ paths is refused (%s)" % problems.call("traversal.zip"))
+	check(not FileAccess.file_exists(MOD_TEST_DIR + "/escape.cfg") and not FileAccess.file_exists("user://escape.cfg"), "nothing escaped the mod folder")
+	check(WeaponDefs.get_def("silly_weapon/bad").is_empty() and not (WeaponDefs.all().keys().any(func(k): return str(k).begins_with("evil_"))), "refused mods contribute nothing")
+	check(not ModRegistry.safe_relative("../x") and not ModRegistry.safe_relative("/etc/passwd") and not ModRegistry.safe_relative("a/../../b") and ModRegistry.safe_relative("a/b.glb"), "safe_relative rules")
+
+	# --- enable / disable
+	ModRegistry.set_enabled("giant_scythe", false)
+	check(WeaponDefs.get_def("giant_scythe/scythe").is_empty(), "a disabled mod's weapons disappear")
+	check(WeaponDefs.selected("melee")["id"] == "sword" or GameSettings.loadout.get("melee") != "giant_scythe/scythe", "loadout falls back to the built-in weapon")
+	ModRegistry.set_enabled("giant_scythe", true)
+	check(not WeaponDefs.get_def("giant_scythe/scythe").is_empty(), "re-enabling brings them back")
+
+	# --- a theme mod: a glTF humanoid gets the built-in animations without its author making any
+	var th := MOD_TEST_DIR + "/my_monsters"
+	write_text(th + "/mod.cfg", mod_cfg("my_monsters"))
+	write_text(th + "/theme.cfg", '[info]\nname="My Monsters"\n[environment]\nground_color=Color(0.2, 0.6, 0.2, 1)\n[rig.enemies/basic]\nset="humanoid"\n[gameplay.enemies/basic]\nglory_chance=1.0\n')
+	DirAccess.make_dir_recursive_absolute(th + "/enemies")
+	var chars := "res://mods/ual/source/chars"
+	var raw := FileAccess.get_file_as_bytes(chars + "/Superhero_Male_FullBody.gltf")
+	check(raw.size() > 0, "test model source is readable")
+	for f in DirAccess.get_files_at(chars):
+		if f.get_extension() in ["bin", "png"] or f == "Superhero_Male_FullBody.gltf":
+			var out := FileAccess.open("%s/enemies/%s" % [th, "basic.gltf" if f.ends_with(".gltf") else f], FileAccess.WRITE)
+			out.store_buffer(FileAccess.get_file_as_bytes(chars + "/" + f))
+			out.close()
+	write_text(MOD_TEST_DIR + "/wrong_rig/mod.cfg", mod_cfg("wrong_rig"))
+	write_text(MOD_TEST_DIR + "/wrong_rig/theme.cfg", '[rig.enemies/basic]\nset="humanoid"\n')
+	write_box_glb(MOD_TEST_DIR + "/wrong_rig/enemies/basic.glb", Vector3.ONE)
+	ModRegistry.rescan()
+	var tm := ModRegistry.by_id("my_monsters")
+	check(not tm.is_empty() and tm["valid"], "theme mod is valid %s" % [tm.get("problems")])
+	check(ThemeLoader.list_themes().has("my_monsters"), "it shows up as a theme")
+	check("skeleton does not match" in problems.call("wrong_rig"), "a model that cannot use the rig is reported")
+	ThemeLoader.active_override = "my_monsters"
+	var model := ThemeLoader.enemy_model("basic")
+	check(model != null, "its glTF enemy loads at runtime")
+	root.add_child(model)
+	var ap := model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	check(ap != null and ThemeLoader.resolve(ap, "walk") == "Jog_Fwd" and ThemeLoader.has_anim(ap, "death"), "gets the humanoid animation names")
+	ThemeLoader.play(ap, "walk")
+	ap.advance(0.0)
+	var before := pose_of(model)
+	ap.advance(0.3)
+	check(before != pose_of(model), "and the bones really move")
+	model.free()
+	g = await with_difficulty("normal")
+	g.get_node("EnemySpawner").queue_free()
+	var monster := make_enemy(g, Vector3(0, 1, -6))
+	await frames(3)
+	check(monster.get_node_or_null("Model") != null and monster.glory_able, "enemies in game wear the mod model, mod gameplay numbers apply")
+	check(g.get_node("Ground").get_surface_override_material(0).albedo_color.is_equal_approx(Color(0.2, 0.6, 0.2)), "and the mod's floor colour")
+	g.queue_free()
+	await frames(2)
+
+	# --- cleanup
+	GameSettings.loadout = {}
+	GameSettings.disabled_mods = []
+	ModRegistry.extra_dirs = []
+	rm_rf(MOD_TEST_DIR)
+	rm_rf(ModRegistry.CACHE_DIR)
+	ModRegistry.rescan()
+	ModelLoader.clear_cache()
+	ThemeLoader.active_override = saved_theme

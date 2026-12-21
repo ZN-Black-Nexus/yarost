@@ -134,7 +134,7 @@ func _apply_theme_models() -> void:
 		if wm == null:
 			continue
 		holder.mesh = null
-		wm.name = "Model"
+		wm.name = "Weapon" if own != null else "Model"
 		holder.add_child(wm)
 		var ap := wm.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		if ap:

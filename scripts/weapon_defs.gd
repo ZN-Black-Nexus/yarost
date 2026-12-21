@@ -109,10 +109,12 @@ static func validate(d: Dictionary) -> Array[String]:
 		p.append("%s: style must be one of %s" % [label, MELEE_STYLES])
 	if not (SPECIALS[d["slot"]] as Array).has(d["special"]):
 		p.append("%s: special must be one of %s" % [label, SPECIALS[d["slot"]]])
+	var numbers_ok := true
 	for key in ["damage", "cooldown", "range", "arc_degrees", "knockback", "model_scale", "length", "speed", "pellets", "special_cooldown"]:
 		if not (d[key] is int or d[key] is float):
 			p.append("%s: %s must be a number" % [label, key])
-	if p.is_empty():
+			numbers_ok = false
+	if numbers_ok:
 		if d["cooldown"] < 0.05 or d["cooldown"] > 10.0:
 			p.append("%s: cooldown must be between 0.05 and 10 seconds" % label)
 		if d["range"] < 0.5 or d["range"] > 12.0:
@@ -129,7 +131,7 @@ static func validate(d: Dictionary) -> Array[String]:
 			pass
 		elif not ModRegistry.safe_relative(model):
 			p.append("%s: model path must stay inside the mod folder" % label)
-		elif not FileAccess.file_exists("%s/%s" % [d["mod_dir"], model]):
+		elif not FileAccess.file_exists(str(d["source"]).get_base_dir().path_join(model)):
 			p.append("%s: model file not found: %s" % [label, model])
 	return p
 
@@ -139,7 +141,7 @@ static func make_model(d: Dictionary) -> Node3D:
 	var model := str(d["model"])
 	if model == "":
 		return null
-	var path: String = model if d["mod_dir"] == "" else "%s/%s" % [d["mod_dir"], model]
+	var path: String = model if d["mod_dir"] == "" else str(d["source"]).get_base_dir().path_join(model)  # relative to the .cfg
 	var inst := ModelLoader.load_scene(path)
 	if inst == null:
 		return null
