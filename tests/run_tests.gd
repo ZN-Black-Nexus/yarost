@@ -683,7 +683,7 @@ func test_shooting() -> void:
 	shot.button_index = MOUSE_BUTTON_LEFT
 	shot.pressed = true
 	Input.parse_input_event(shot)
-	await frames(2)
+	await process_frame
 	check(get_nodes_in_group("bullets").size() == 1, "left click spawns a bullet")
 	await seconds(0.6)
 	check(e.health == 20, "bullet hit deals 10 damage (hp=%d)" % e.health)
@@ -692,6 +692,24 @@ func test_shooting() -> void:
 		p.shoot()
 		await seconds(0.5)
 	check(not is_instance_valid(e) or e.is_queued_for_deletion(), "enemy dies after 3 hits")
+	# converges on the crosshair while strafing, and point-blank targets are still hit
+	var far_one := make_enemy(m, Vector3(0, 1, -25))
+	var close_one := make_enemy(m, Vector3(20, 1, -0.75))
+	await frames(3)
+	p.velocity = Vector3(14, 0, 0)
+	p.shoot()
+	await seconds(0.5)
+	check(far_one.health == 20, "shot lands on the crosshair target 25 units away while moving sideways (hp=%d)" % far_one.health)
+	p.global_position = Vector3(20, 0.9, 0.0)
+	p.velocity = Vector3.ZERO
+	await frames(3)
+	p.shoot()
+	await seconds(0.3)
+	check(close_one.health == 20, "an enemy closer than the muzzle is still hit (hp=%d)" % close_one.health)
+	far_one.queue_free()
+	close_one.queue_free()
+	p.global_position = Vector3(0, 0.9, 0)
+	await frames(3)
 	# lifetime
 	p.shoot()
 	await frames(2)

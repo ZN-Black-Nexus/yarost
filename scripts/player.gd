@@ -29,6 +29,7 @@ const SLIDE_FOV_KICK := 6.0
 const STAND_HEIGHT := 0.7
 const SLIDE_HEIGHT := 0.15
 const MELEE_KNOCKBACK := 5.0
+const AIM_RANGE := 120.0
 
 # Weapons, in switch order. Ids are theme-agnostic; the HUD shows the display names.
 const WEAPONS: Array[String] = ["gun", "melee"]
@@ -356,7 +357,20 @@ func shoot() -> void:
 	Sfx.play(self, "gun", -3.0)
 	var bullet := bullet_scene.instantiate()
 	get_parent().add_child(bullet)
-	bullet.launch(muzzle.global_position, -camera.global_transform.basis.z)
+	var from := muzzle.global_position
+	bullet.launch(from, aim_point() - from, pivot.global_position)
+
+## What the crosshair is on (or a far point along it). Shots leave the muzzle but converge here.
+func aim_point() -> Vector3:
+	var forward := -camera.global_transform.basis.z
+	var origin := camera.global_position
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + forward * AIM_RANGE)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var point: Vector3 = hit["position"] if not hit.is_empty() else origin + forward * AIM_RANGE
+	if (point - muzzle.global_position).dot(forward) < 0.5:
+		return muzzle.global_position + forward * AIM_RANGE  # target is beside the muzzle
+	return point
 
 func _physics_process(delta: float) -> void:
 	_attack_cd = maxf(0.0, _attack_cd - delta)
