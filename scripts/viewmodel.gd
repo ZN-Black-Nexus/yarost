@@ -119,6 +119,22 @@ func swing(speed: float, trail_parent: Node3D) -> void:
 	_swing.tween_interval(0.08 / speed)  # follow-through hangs for a beat
 	_to(_swing, _melee, MELEE_REST, 0.18 / speed)
 
+## Extra shove on the whole view for the heavy shot.
+func kick() -> void:
+	_sway += Vector3(0, 0.05, 0.16)
+
+## The whirlwind: the blade sweeps the whole width of the view.
+func whirl(speed: float, trail_parent: Node3D) -> void:
+	if _swing and _swing.is_valid():
+		_swing.kill()
+	_swing = create_tween()
+	_to(_swing, _melee, [Vector3(0.52, -0.14, -0.42), Vector3(30, -90, -88)], 0.05 / speed, Tween.TRANS_QUAD, Tween.EASE_OUT)
+	_swing.tween_callback(_start_trail.bind(speed, trail_parent))
+	_to(_swing, _melee, [Vector3(0.05, -0.22, -0.66), Vector3(22, 0, -90)], 0.05 / speed, Tween.TRANS_LINEAR)
+	_to(_swing, _melee, [Vector3(-0.42, -0.18, -0.42), Vector3(30, 90, -92)], 0.06 / speed, Tween.TRANS_LINEAR)
+	_swing.tween_interval(0.1 / speed)
+	_to(_swing, _melee, MELEE_REST, 0.2 / speed)
+
 ## Execution choreography; the blow lands at `impact` seconds.
 func execute(weapon_id: String, impact: float) -> void:
 	if _swing and _swing.is_valid():

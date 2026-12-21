@@ -53,6 +53,7 @@ func run() -> void:
 		"test_game_over_and_restart": test_game_over_and_restart,
 		"test_menus": test_menus,
 		"test_viewmodel": test_viewmodel,
+		"test_alt_attacks": test_alt_attacks,
 		"test_teardown": test_teardown,
 	}
 	for n in all:
@@ -702,9 +703,46 @@ func test_viewmodel() -> void:
 	ThemeLoader.active_override = saved
 	await frames(2)
 
+func test_alt_attacks() -> void:
+	print("[alt attacks]")
+	var m := await with_difficulty("normal")
+	var p = m.get_node("Player")
+	m.get_node("EnemySpawner").queue_free()
+	await seconds(0.3)
+	var label: Label = m.get_node("HUD/AltLabel")
+	check(label.text == "Blast: ready", "HUD names the gun's special (%s)" % label.text)
+	var far := make_enemy(m, Vector3(0, 1, -5.0))
+	await frames(3)
+	far.health = 200  # survives the volley, so the damage can be read
+	press("alt_attack")
+	p.set_mouse_captured(true)
+	await process_frame
+	await process_frame
+	await seconds(0.3)
+	check(far.health <= 180, "blast lands several rounds (hp=%d of 200)" % far.health)
+	check(p.global_position.z > 0.3, "and throws you backwards (z=%.2f)" % p.global_position.z)
+	check(not p.alt_attack() and label.text != "Blast: ready", "blast has a cooldown (%s)" % label.text)
+	far.queue_free()
+	p.global_position = Vector3(0, 0.9, 0)
+	p.set_weapon(1)
+	await seconds(0.2)
+	var around := []
+	for at in [Vector3(0, 1, -2.5), Vector3(0, 1, 2.5), Vector3(2.5, 1, 0), Vector3(-2.5, 1, 0)]:
+		around.append(make_enemy(m, at))
+	var out := make_enemy(m, Vector3(0, 1, -7.0))
+	await seconds(0.3)
+	check(label.text == "Whirlwind: ready", "HUD follows the weapon (%s)" % label.text)
+	check(p.alt_attack(), "whirlwind starts")
+	check(around.all(func(e): return e.health <= 0), "it hits everything around you")
+	check(out.health == 30, "but not what is out of reach")
+	check(m.get_node("Effects").find_child("WhirlRing*", false, false) != null, "shockwave ring shows the reach")
+	await seconds(1.0)
+	m.queue_free()
+	await frames(2)
+
 func test_input_map() -> void:
 	print("[input map]")
-	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "shoot", "weapon_1", "weapon_2", "weapon_next", "weapon_prev", "restart", "toggle_view", "dash", "slide", "glory_kill"]:
+	for a in ["move_forward", "move_back", "move_left", "move_right", "jump", "shoot", "weapon_1", "weapon_2", "weapon_next", "weapon_prev", "alt_attack", "restart", "toggle_view", "dash", "slide", "glory_kill"]:
 		check(InputMap.has_action(a), "action " + a)
 
 func test_player_and_hud() -> void:

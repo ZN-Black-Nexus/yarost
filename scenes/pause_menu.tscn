@@ -51,4 +51,15 @@ text = "Main Menu"
 layout_mode = 2
 text = "Quit"
 
+[node name="Controls" type="Label" parent="."]
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -90.0
+offset_bottom = -20.0
+text = "WASD move   Space jump   Shift dash   Ctrl/C slide   F glory kill
+Left click attack   Right click special   1/2 or wheel weapon   V first/third person"
+horizontal_alignment = 1
+
 [node name="OptionsPanel" parent="." instance=ExtResource("2")]

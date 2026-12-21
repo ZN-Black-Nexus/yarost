@@ -124,6 +124,15 @@ offset_bottom = 126.0
 mouse_filter = 2
 text = "Dash: OOO"
 
+[node name="AltLabel" type="Label" parent="."]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 128.0
+offset_right = 240.0
+offset_bottom = 154.0
+mouse_filter = 2
+text = "Blast: ready"
+
 [node name="GloryPrompt" type="Label" parent="."]
 visible = false
 layout_mode = 1

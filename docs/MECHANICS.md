@@ -14,6 +14,7 @@ executions keep you alive.
 | 1 / 2 / wheel | gun / melee |
 | F | glory kill a staggered enemy |
 | V | first / third person |
+| Right click | special attack: **Blast** (gun: a cone of rounds, knocks you back, 3 s cooldown) or **Whirlwind** (melee: hits all around you, 4 s) |
 | Esc | pause |
 
 ## Movement

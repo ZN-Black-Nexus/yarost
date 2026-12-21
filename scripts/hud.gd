@@ -7,6 +7,7 @@ signal menu_requested
 @onready var weapon_label: Label = $WeaponLabel
 @onready var wave_label: Label = $WaveLabel
 @onready var dash_label: Label = $DashLabel
+@onready var alt_label: Label = $AltLabel
 @onready var glory_prompt: Label = $GloryPrompt
 @onready var damage_flash: ColorRect = $DamageFlash
 @onready var game_over: Control = $GameOver
@@ -37,6 +38,10 @@ func show_game_over(wave: int) -> void:
 
 func set_dash(charges: int, max_charges: int, unlimited: bool = false) -> void:
 	dash_label.text = "Dash: ∞" if unlimited else "Dash: " + "O".repeat(charges) + "-".repeat(maxi(0, max_charges - charges))
+
+## The current weapon's right-click move and how long until it is ready.
+func set_alt(alt_name: String, cooldown: float) -> void:
+	alt_label.text = "%s: %s" % [alt_name, "ready" if cooldown <= 0.0 else "%.1f" % cooldown]
 
 func set_glory_prompt(on: bool) -> void:
 	glory_prompt.visible = on

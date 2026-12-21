@@ -31,6 +31,15 @@ const STAND_HEIGHT := 0.7
 const SLIDE_HEIGHT := 0.15
 const MELEE_KNOCKBACK := 5.0
 const AIM_RANGE := 120.0
+# Alt attacks (right click), one per weapon, on their own cooldowns.
+const ALT_NAMES: Array[String] = ["Blast", "Whirlwind"]
+const ALT_COOLDOWNS: Array[float] = [3.0, 4.0]
+const BLAST_PELLETS := 9
+const BLAST_SPREAD := 0.09
+const BLAST_RECOIL := 14.0
+const WHIRL_RANGE := 3.5
+const WHIRL_DAMAGE := 30
+const WHIRL_KNOCKBACK := 14.0
 
 # Weapons, in switch order. Ids are theme-agnostic; the HUD shows the display names.
 const WEAPONS: Array[String] = ["gun", "melee"]
@@ -78,6 +87,7 @@ var mouse_captured := false
 var weapon := 0
 var first_person := true
 var _attack_cd := 0.0
+var alt_cd: Array[float] = [0.0, 0.0]
 var bullet_scene: PackedScene = preload("res://scenes/bullet.tscn")
 
 @onready var pivot: Node3D = $CameraPivot
@@ -187,6 +197,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			set_mouse_captured(true)
 		else:
 			attack()
+	elif event.is_action_pressed("alt_attack") and mouse_captured:
+		alt_attack()
 	elif event.is_action_pressed("slide"):
 		try_slide()
 	elif event.is_action_pressed("glory_kill"):
@@ -275,6 +287,87 @@ func attack() -> void:
 			melee()
 			_attack_cd = MELEE_COOLDOWN / attack_speed
 
+## The current weapon's special move. False if it is still cooling down.
+func alt_attack() -> bool:
+	if dead or _glory_left > 0.0 or alt_cd[weapon] > 0.0:
+		return false
+	alt_cd[weapon] = ALT_COOLDOWNS[weapon] / attack_speed
+	if WEAPONS[weapon] == "gun":
+		blast()
+	else:
+		whirlwind()
+	return true
+
+## Every barrel at once: a cone of rounds that throws you backwards.
+func blast() -> void:
+	var from := muzzle.global_position
+	var aim := (aim_point() - from).normalized()
+	var side := aim.cross(Vector3.UP).normalized()
+	var up := side.cross(aim)
+	for i in BLAST_PELLETS:
+		var offset := Vector2.ZERO if i == 0 else Vector2.from_angle(TAU * i / (BLAST_PELLETS - 1)) * BLAST_SPREAD * (1.0 if i % 2 else 0.55)
+		var bullet := bullet_scene.instantiate()
+		get_parent().add_child(bullet)
+		bullet.launch(from, aim + side * offset.x + up * offset.y, pivot.global_position)
+	var back := global_transform.basis.z * BLAST_RECOIL
+	velocity.x += back.x
+	velocity.z += back.z
+	_attack_cd = GUN_COOLDOWN * 2.0 / attack_speed
+	_body_oneshot("shoot")
+	_weapon_anim("gun", "attack")
+	_muzzle_flash()
+	_gun_recoil()
+	viewmodel.kick()
+	add_trauma(0.55)
+	_fov_kick = 9.0
+	Sfx.play(self, "gun", 2.0)
+	Sfx.play(self, "kill", -6.0)
+
+## A full turn of the blade: hits everything around you and flings it back.
+func whirlwind() -> void:
+	var hits := 0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if not (e is Node3D) or e.get("dead") == true:
+			continue
+		var to_enemy: Vector3 = e.global_position - global_position
+		if to_enemy.length() > WHIRL_RANGE:
+			continue
+		to_enemy.y = 0.0
+		e.take_damage(WHIRL_DAMAGE, "melee", to_enemy.normalized() * WHIRL_KNOCKBACK)
+		hits += 1
+	_attack_cd = MELEE_COOLDOWN / attack_speed
+	_body_oneshot("melee")
+	viewmodel.whirl(attack_speed, pivot)
+	_ring_effect()
+	add_trauma(0.45)
+	_fov_kick = 10.0
+	Sfx.play(self, "swing", 1.0)
+	Sfx.play(self, "dash", -6.0)
+	if hits > 0:
+		add_trauma(0.3)
+		Juice.hitstop(get_tree(), 0.15, 0.1)
+
+## Flat shockwave that shows the reach of the whirlwind.
+func _ring_effect() -> void:
+	var ring := MeshInstance3D.new()
+	ring.name = "WhirlRing"
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = 0.92
+	mesh.outer_radius = 1.0
+	ring.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.8, 0.7, 0.8)
+	ring.material_override = mat
+	Juice.effects_parent(self).add_child(ring)
+	ring.global_position = global_position
+	ring.scale = Vector3(0.3, 0.15, 0.3)
+	var tween := ring.create_tween().set_parallel(true)
+	tween.tween_property(ring, "scale", Vector3(WHIRL_RANGE, 0.15, WHIRL_RANGE), 0.18)
+	tween.tween_property(mat, "albedo_color:a", 0.0, 0.28)
+	tween.chain().tween_callback(ring.queue_free)
+
 ## Hits every living enemy inside a cone in front of the camera. Returns the hit count.
 func melee() -> int:
 	var origin := pivot.global_position  # body-relative so it works in third person too
@@ -357,6 +450,11 @@ func aim_point() -> Vector3:
 
 func _physics_process(delta: float) -> void:
 	_attack_cd = maxf(0.0, _attack_cd - delta)
+	for i in alt_cd.size():
+		alt_cd[i] = maxf(0.0, alt_cd[i] - delta)
+	var hud := get_node_or_null("/root/Main/HUD")
+	if hud and hud.has_method("set_alt"):
+		hud.set_alt(ALT_NAMES[weapon], alt_cd[weapon])
 	_glory_left = maxf(0.0, _glory_left - delta)
 	_update_glory_prompt()
 	if not is_on_floor():
