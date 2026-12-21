@@ -64,6 +64,16 @@ static func read_info_dir(dir: String, theme_name: String = "") -> Dictionary:
 		"ground_uv_scale": float(cfg.get_value("environment", "ground_uv_scale", 400.0)),
 	}
 
+## Gameplay numbers a theme may tune for a slot, from `[gameplay.<slot>]` in theme.cfg.
+static func gameplay(slot: String) -> Dictionary:
+	var cfg := ConfigFile.new()
+	cfg.load(theme_dir() + "/theme.cfg")
+	var out := {}
+	if cfg.has_section("gameplay." + slot):
+		for k in cfg.get_section_keys("gameplay." + slot):
+			out[k] = cfg.get_value("gameplay." + slot, k)
+	return out
+
 ## A fresh instance of the enemy model for this type, or null (=> keep the placeholder).
 ## Convention: model origin at the feet, facing -Z.
 static func enemy_model(type_id: String) -> Node3D:

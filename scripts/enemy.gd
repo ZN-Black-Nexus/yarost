@@ -12,6 +12,10 @@ signal died
 @export var attack_cooldown := 1.0
 ## 1.0 = full knockback, 0.0 = immovable.
 @export var knockback_resist := 1.0
+## Chance (0..1) that a given enemy is one of the few that can be dazed and glory-killed. Rolled
+## once when it spawns; the rest just keep fighting until they die. Themes can override it with
+## `[gameplay.enemies/<type>] glory_chance=` in theme.cfg.
+@export var glory_chance := 0.4
 ## Seconds an enemy stays staggered (dazed, glory-killable) once its health gets low.
 @export var stagger_time := 5.0
 
@@ -28,6 +32,7 @@ var last_source := ""
 var _anim_lock := 0.0
 var staggered := false
 var glory_killed := false
+var glory_able := false  # decided at spawn from glory_chance
 var held := false  # in the middle of being executed
 var _stagger_used := false
 var _stagger_left := 0.0
@@ -44,6 +49,8 @@ func _ready() -> void:
 	_stagger_threshold = float(Difficulty.value("stagger_threshold"))
 	health = max_health
 	_apply_theme_model()
+	var gameplay := ThemeLoader.gameplay("enemies/" + type_id)
+	glory_able = randf() < float(gameplay.get("glory_chance", glory_chance))
 
 ## Swaps the placeholder mesh for the active theme's model, if the theme has one.
 func _apply_theme_model() -> void:
@@ -90,7 +97,7 @@ func take_damage(amount: int, source: String = "", knockback: Vector3 = Vector3.
 	_hit_feedback(knockback)
 	if health <= 0:
 		die()
-	elif not _stagger_used and health <= max_health * _stagger_threshold:
+	elif glory_able and not _stagger_used and health <= max_health * _stagger_threshold:
 		_enter_stagger()
 	else:
 		_oneshot("hurt")

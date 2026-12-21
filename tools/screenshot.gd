@@ -30,6 +30,7 @@ func run():
 		var v: Node3D = (load("res://scenes/%s.tscn" % scene_name) as PackedScene).instantiate()
 		v.position = Vector3(0.6, 1, -4)
 		v.speed = 0.0
+		v.glory_chance = 1.0
 		m.add_child(v)
 		await process_frame
 		v.take_damage(22 if scene_name == "enemy" else 50)

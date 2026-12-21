@@ -292,6 +292,31 @@ func test_glory_kills() -> void:
 	b.queue_free()
 	await frames(2)
 
+	# --- only some enemies can be executed: rolled once per enemy from glory_chance
+	var none := make_enemy(m, Vector3(0, 1, -30))
+	none.queue_free()
+	var never: Node3D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+	never.glory_chance = 0.0
+	never.position = Vector3(5, 1, -30)
+	m.add_child(never)
+	await frames(2)
+	never.take_damage(29)
+	check(not never.glory_able and not never.staggered and not never.is_in_group("staggered"), "an enemy with no glory chance just keeps fighting at 1 hp")
+	never.queue_free()
+	var roll := 0
+	for i in 200:
+		var r: Node3D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+		r.glory_chance = 0.4
+		r.position = Vector3(0, 1, -40)
+		m.add_child(r)
+		if r.glory_able:
+			roll += 1
+		r.free()
+	check(roll > 50 and roll < 110, "about 40%% of basic enemies are executable (%d of 200)" % roll)
+	var brute_scene := load("res://scenes/enemy_brute.tscn") as PackedScene
+	var brute_probe := brute_scene.instantiate()
+	check(brute_probe.glory_chance > 0.4, "brutes are more often executable than grunts (%.2f)" % brute_probe.glory_chance)
+	brute_probe.free()
 	# --- staggered enemies do not attack and are slow
 	var adj := make_enemy(m, Vector3(0, 1, -1.0))
 	adj.speed = 5.5
@@ -849,6 +874,7 @@ func click() -> void:
 func make_enemy(m: Node, pos: Vector3) -> Node3D:
 	var e: Node3D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
 	e.speed = 0.0
+	e.glory_chance = 1.0  # tests want every enemy executable unless they say otherwise
 	e.position = pos
 	m.add_child(e)
 	return e
