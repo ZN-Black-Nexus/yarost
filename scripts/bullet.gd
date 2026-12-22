@@ -1,3 +1,4 @@
+class_name Bullet
 extends Area3D
 ## Fast tracer round. Hits are found by sweeping a ray along each step, so nothing is skipped
 ## at high speed. The streak grows out of the muzzle instead of popping in behind it.
@@ -16,6 +17,8 @@ var _travelled := 0.0
 var _sweep_from := Vector3.ZERO
 var _muzzle_pos := Vector3.ZERO
 var _done := false
+## What the most recent rounds hit (for tests and debugging).
+static var recent_hits: Array[String] = []
 
 @onready var mesh: MeshInstance3D = $MeshInstance3D
 
@@ -74,6 +77,9 @@ func _update_tracer() -> void:
 
 func _impact(body: Object, point: Vector3) -> void:
 	_done = true
+	recent_hits.append("%s@%s" % [body.get_path() if body is Node and body.is_inside_tree() else str(body), point])
+	if recent_hits.size() > 12:
+		recent_hits.pop_front()
 	Juice.burst(self, point, Color(1.0, 0.85, 0.4), 10, 5.0, 0.04, 0.3, "Spark")
 	_trail(point)
 	if body.has_method("take_damage"):

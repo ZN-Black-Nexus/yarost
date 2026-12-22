@@ -20,6 +20,12 @@ func seconds(t: float) -> void:
 	await create_timer(t).timeout
 
 func load_main() -> Node:
+	# A game left running by an earlier test keeps its enemies in the same physics world and
+	# soaks up bullets, which made shooting tests flaky. Always start from a clean slate.
+	for c in root.get_children():
+		if c != self and c.get_node_or_null("EnemySpawner") != null and c.get_node_or_null("Player") != null:
+			print("  (note: freeing a game an earlier test left running: %s)" % c.name)
+			c.free()
 	var m: Node = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(m)
 	return m
@@ -71,8 +77,16 @@ func run() -> void:
 				wanted = true
 		if wanted:
 			await all[n].call()
+			_report_leaks(n)
 	print("\n%d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)
+
+## A test should free the game it started; name the ones that do not.
+func _report_leaks(test_name: String) -> void:
+	for c in root.get_children():
+		if c != self and c.get_node_or_null("EnemySpawner") != null and c.get_node_or_null("Player") != null:
+			print("  (note: %s left a game running; freeing it)" % test_name)
+			c.free()
 
 func with_difficulty(id: String) -> Node:
 	Difficulty.current_id = id
@@ -745,7 +759,7 @@ func test_alt_attacks() -> void:
 	var label: Label = m.get_node("HUD/AltLabel")
 	check(label.text == "Blast: ready", "HUD names the gun's special (%s)" % label.text)
 	var far := make_enemy(m, Vector3(0, 1, -5.0))
-	await frames(3)
+	await seconds(0.25)  # physics ticks, not frames: a new body is only hittable a tick or two after it is added
 	far.health = 200  # survives the volley, so the damage can be read
 	p.set_mouse_captured(true)  # first: the click is ignored without it
 	Input.action_release("alt_attack")  # an earlier test may have left it held, hiding a fresh press
@@ -754,7 +768,7 @@ func test_alt_attacks() -> void:
 	await process_frame
 	await process_frame
 	await seconds(0.3)
-	check(far.health <= 180, "blast lands several rounds (hp=%d of 200; cd=%s label=%s captured=%s far=%s player=%s weapon=%d)" % [far.health, p.alt_cd, label.text, p.mouse_captured, far.global_position, p.global_position, p.weapon])
+	check(far.health <= 180, "blast lands several rounds (hp=%d of 200; hits=%s)" % [far.health, Bullet.recent_hits])
 	check(p.global_position.z > 0.3, "and throws you backwards (z=%.2f)" % p.global_position.z)
 	check(not p.alt_attack() and label.text != "Blast: ready", "blast has a cooldown (%s)" % label.text)
 	far.queue_free()
