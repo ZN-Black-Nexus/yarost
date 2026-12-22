@@ -48,6 +48,14 @@ func run():
 		m.get_node("Player").set_first_person(false)
 	if OS.get_environment("SHOT_WEAPON") == "2":
 		m.get_node("Player").set_weapon(1)
+	if OS.get_environment("SHOT_CAM") != "":
+		# SHOT_CAM="x,y,z": third-person camera placed relative to the player, looking at them
+		var cam_p = m.get_node("Player")
+		cam_p.set_first_person(false)
+		cam_p.set_process(false)
+		var v := OS.get_environment("SHOT_CAM").split(",")
+		cam_p.camera.global_position = cam_p.global_position + Vector3(float(v[0]), float(v[1]), float(v[2]))
+		cam_p.camera.look_at(cam_p.global_position + Vector3(0, 1.1, 0))
 	m.get_node("EnemySpawner").queue_free()
 	if OS.get_environment("SHOT_GLORY") == "1":
 		var scene_name := "enemy" if OS.get_environment("SHOT_GLORY_TYPE") == "" else OS.get_environment("SHOT_GLORY_TYPE")

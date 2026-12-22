@@ -60,6 +60,7 @@ func run() -> void:
 		"test_arenas": test_arenas,
 		"test_mod_content": test_mod_content,
 		"test_mod_maker": test_mod_maker,
+		"test_third_person_weapons": test_third_person_weapons,
 		"test_alt_attacks": test_alt_attacks,
 		"test_teardown": test_teardown,
 	}
@@ -753,7 +754,7 @@ func test_alt_attacks() -> void:
 	await process_frame
 	await process_frame
 	await seconds(0.3)
-	check(far.health <= 180, "blast lands several rounds (hp=%d of 200)" % far.health)
+	check(far.health <= 180, "blast lands several rounds (hp=%d of 200; cd=%s label=%s captured=%s far=%s player=%s weapon=%d)" % [far.health, p.alt_cd, label.text, p.mouse_captured, far.global_position, p.global_position, p.weapon])
 	check(p.global_position.z > 0.3, "and throws you backwards (z=%.2f)" % p.global_position.z)
 	check(not p.alt_attack() and label.text != "Blast: ready", "blast has a cooldown (%s)" % label.text)
 	far.queue_free()
@@ -2181,3 +2182,19 @@ func test_mod_maker() -> void:
 	ModRegistry.rescan()
 	GameSettings.loadout = {}
 	ModMaker.test_enemy = ""
+
+func test_third_person_weapons() -> void:
+	print("[third person weapons]")
+	var saved := ThemeLoader.active_override
+	ThemeLoader.active_override = "ual"
+	var g := await start_with({})
+	var p = g.get_node("Player")
+	check(p._hand_weapons.size() == 2, "the body carries both weapons in its hand")
+	check(not p._hand_weapons["gun"].visible and not p._hand_weapons["melee"].visible, "hidden in first person (the viewmodel shows them)")
+	p.set_first_person(false)
+	check(p._hand_weapons["gun"].visible and not p._hand_weapons["melee"].visible, "third person shows the gun")
+	p.set_weapon(1)
+	check(p._hand_weapons["melee"].visible and not p._hand_weapons["gun"].visible, "and the sword after switching")
+	check(p._hand_weapons["melee"].get_parent() is BoneAttachment3D, "held by the hand bone")
+	await stop(g)
+	ThemeLoader.active_override = saved

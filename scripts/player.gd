@@ -83,6 +83,10 @@ var gravity := GRAVITY
 var dash_speed := DASH_SPEED
 var damage_mult := 1.0
 var _air_jumps_left := 0
+var _hand_weapons := {}  # weapon id -> node held by the body's hand in third person
+const HAND_BONE := "hand_r"
+const HAND_GRIP_ROTATION := Vector3(90, 0, 0)
+const HAND_GRIP_OFFSET := Vector3(0, 0.05, 0)
 var _pounding := false
 var bullet_scene: PackedScene = preload("res://scenes/bullet.tscn")
 
@@ -193,6 +197,7 @@ func _apply_theme_models() -> void:
 		body.scale *= Vector3(float(character["width"]), size, float(character["width"]))
 		body_model.add_child(body)
 		_body_ap = body.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		_attach_hand_weapons(body)
 	for id in WEAPONS:
 		var holder: MeshInstance3D = gun_model if id == "gun" else melee_model
 		var own := WeaponDefs.make_model(gun_def if id == "gun" else melee_def)
@@ -209,6 +214,41 @@ func _apply_theme_models() -> void:
 				if str(n) != ThemeLoader.resolve(ap, "idle"):
 					_play_if(ap, "idle"))
 			_play_if(ap, "idle")
+
+## In third person the weapons are carried by the body's right hand (a copy of each model, since
+## the first-person ones belong to the camera). Bodies without that bone simply show no weapon.
+func _attach_hand_weapons(body: Node) -> void:
+	var skeleton := body.find_child("*", true, false) as Skeleton3D
+	for s in body.find_children("*", "Skeleton3D", true, false):
+		skeleton = s
+	if skeleton == null or skeleton.find_bone(HAND_BONE) < 0:
+		return
+	var attach := BoneAttachment3D.new()
+	attach.name = "HandAttachment"
+	attach.bone_name = HAND_BONE
+	skeleton.add_child(attach)
+	for id in WEAPONS:
+		var def: Dictionary = gun_def if id == "gun" else melee_def
+		var holder: MeshInstance3D = gun_model if id == "gun" else melee_model
+		var copy := WeaponDefs.make_model(def)
+		if copy == null:
+			copy = ThemeLoader.model("weapons/" + id)
+		if copy == null and holder.mesh != null:
+			copy = MeshInstance3D.new()
+			(copy as MeshInstance3D).mesh = holder.mesh
+			(copy as MeshInstance3D).material_override = holder.material_override
+		if copy == null:
+			continue
+		for ap in copy.find_children("*", "AnimationPlayer", true, false):
+			ap.queue_free()
+		var grip := Node3D.new()
+		grip.name = "Grip_" + id
+		grip.rotation_degrees = HAND_GRIP_ROTATION
+		grip.position = HAND_GRIP_OFFSET
+		grip.add_child(copy)
+		attach.add_child(grip)
+		grip.visible = false  # shown by _apply_view in third person
+		_hand_weapons[id] = grip
 
 ## The definition of the weapon currently in hand.
 func weapon_def() -> Dictionary:
@@ -299,6 +339,8 @@ func _apply_view() -> void:
 	gun_model.visible = first_person and WEAPONS[weapon] == "gun"
 	melee_model.visible = first_person and WEAPONS[weapon] == "melee"
 	body_model.visible = not first_person
+	for id in _hand_weapons:
+		_hand_weapons[id].visible = not first_person and WEAPONS[weapon] == id
 	viewmodel.visible = first_person
 	_update_camera()
 
