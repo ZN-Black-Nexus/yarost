@@ -204,38 +204,112 @@ func neck_position() -> Vector3:
 
 ## Executes a staggered enemy. Returns false if it is not staggered.
 ## style: the weapon used; "gun" takes the head off.
-func glory_kill(style: String = "") -> bool:
+## `how` is a glory-kill variant (see GloryKills), or just the weapon name ("gun" takes the head
+## off, anything else is a gut kill). `aim` is where the player was looking, for picking a side.
+func glory_kill(how: Variant = "", aim: Vector3 = Vector3.INF) -> bool:
 	if dead or not (staggered or held):
 		return false
 	last_source = "glory"
 	glory_killed = true
 	_spawn_burst()
-	var chest := global_position + Vector3(0, half_height() * 0.3, 0)
-	var away := Vector3.FORWARD
-	if _player != null and is_instance_valid(_player):
-		away = (global_position - _player.global_position).normalized()
-	if style == "gun":
-		_blow_head_off()
-		chest = neck_position() + Vector3(0, 0.15, 0)
-	Juice.gibs(self, chest, away)
-	Juice.splat(self, global_position - Vector3(0, half_height() - 0.02, 0) + away * 0.5)
+	var gore := "head" if str(how) == "gun" else "gut"
+	if how is Dictionary:
+		gore = str(how.get("gore", "gut"))
+	apply_gore(gore, aim)
+	Juice.splat(self, global_position - Vector3(0, half_height() - 0.02, 0) + _away() * 0.5)
 	health = 0
 	die()
 	return true
 
-## Shrinks the head bone away (themes can name it in [execution] head_bone).
-func _blow_head_off() -> void:
+func _away() -> Vector3:
+	if _player != null and is_instance_valid(_player):
+		var d := global_position - _player.global_position
+		d.y = 0.0
+		if d.length() > 0.01:
+			return d.normalized()
+	return Vector3.FORWARD
+
+## Where a body part is, for aiming at and for effects.
+func zone_point(zone: String) -> Vector3:
+	match zone:
+		"head":
+			return neck_position() + Vector3(0, 0.15, 0)
+		"legs":
+			return global_position - Vector3(0, half_height() * 0.55, 0)
+	return global_position + Vector3(0, half_height() * 0.2, 0)
+
+## The gruesome part of an execution. Themes can name bones in [execution]: head_bone, arm_l_bone,
+## arm_r_bone, leg_l_bone, leg_r_bone, torso_bone. A body without them still gets the gibs.
+func apply_gore(effect: String, aim: Vector3 = Vector3.INF) -> void:
+	var away := _away()
+	var at := zone_point("torso")
+	var amount := 16
+	match effect:
+		"head", "cleave":
+			var p := _remove_bone("head_bone", "Head")
+			at = p if p != Vector3.INF else zone_point("head")
+			amount = 30 if effect == "cleave" else 18
+		"arm":
+			var p := _remove_nearest(["arm_l_bone", "arm_r_bone"], ["upperarm_l", "upperarm_r"], aim)
+			at = p if p != Vector3.INF else zone_point("torso")
+			amount = 18
+		"leg":
+			var p := _remove_nearest(["leg_l_bone", "leg_r_bone"], ["thigh_l", "thigh_r"], aim)
+			at = p if p != Vector3.INF else zone_point("legs")
+			amount = 18
+		"legs":
+			_remove_bone("leg_l_bone", "thigh_l")
+			_remove_bone("leg_r_bone", "thigh_r")
+			at = zone_point("legs")
+			amount = 26
+		"halve":
+			var p := _remove_bone("torso_bone", "spine_02")
+			at = p if p != Vector3.INF else zone_point("torso")
+			amount = 36
+		"crush":
+			var v := _visual()
+			if v != null:
+				var tween := v.create_tween()
+				tween.tween_property(v, "scale", Vector3(v.scale.x * 1.5, v.scale.y * 0.12, v.scale.z * 1.5), 0.12)
+			at = global_position + Vector3(0, 0.2, 0)
+			amount = 34
+		"gut":
+			amount = 24
+	Juice.gibs(self, at, away, amount)
+
+## Shrinks a bone (and so everything attached to it) to nothing. Returns where it was, or INF.
+func _remove_bone(config_key: String, default_name: String) -> Vector3:
+	var found := _find_bone(config_key, default_name)
+	if found.is_empty():
+		return Vector3.INF
+	var hider := preload("res://scripts/bone_hider.gd").new()
+	hider.name = "Gone_" + config_key
+	hider.bone = found["bone"]
+	(found["skeleton"] as Skeleton3D).add_child(hider)
+	return found["position"]
+
+func _find_bone(config_key: String, default_name: String) -> Dictionary:
 	var model := get_node_or_null("Model")
 	if model == null:
-		return
+		return {}
 	var cfg := ThemeLoader.config()
 	for sk in model.find_children("*", "Skeleton3D", true, false):
-		var bone: int = sk.find_bone(str(cfg.get_value("execution", "head_bone", "Head")))
+		var bone: int = sk.find_bone(str(cfg.get_value("execution", config_key, default_name)))
 		if bone >= 0:
-			var hider := preload("res://scripts/bone_hider.gd").new()
-			hider.name = "HeadGone"
-			hider.bone = bone
-			sk.add_child(hider)
+			return {"skeleton": sk, "bone": bone, "position": sk.global_transform * sk.get_bone_global_pose(bone).origin}
+	return {}
+
+## Of a left/right pair, removes the one closest to `aim`.
+func _remove_nearest(keys: Array, defaults: Array, aim: Vector3) -> Vector3:
+	var best := 0
+	var best_dist := INF
+	if aim != Vector3.INF:
+		for i in keys.size():
+			var f := _find_bone(keys[i], defaults[i])
+			if not f.is_empty() and (f["position"] as Vector3).distance_to(aim) < best_dist:
+				best_dist = (f["position"] as Vector3).distance_to(aim)
+				best = i
+	return _remove_bone(keys[best], defaults[best])
 
 func _spawn_burst() -> void:
 	Juice.burst(self, global_position + Vector3(0, 0.8, 0), Color(1.0, 0.45, 0.1), 48, 9.0, 0.05, 0.7, "GloryBurst")

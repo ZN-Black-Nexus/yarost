@@ -175,6 +175,36 @@ func whirl(speed: float, trail_parent: Node3D) -> void:
 	_swing.tween_interval(0.1 / speed)
 	_to(_swing, _melee, _rest, 0.2 / speed)
 
+## A glory kill's choreography from data: rows of [seconds, position, rotation degrees, ease] or
+## [seconds] to hold still, then back to rest.
+func play_moves(weapon_id: String, moves: Array) -> void:
+	if _swing and _swing.is_valid():
+		_swing.kill()
+	_swing = create_tween()
+	var node: Node3D = _melee if weapon_id == "melee" else _gun
+	var rest: Array = _rest if weapon_id == "melee" else [_gun.position, _gun.rotation_degrees]
+	for m in moves:
+		if m.size() == 1:
+			_swing.tween_interval(float(m[0]))
+			continue
+		var trans := Tween.TRANS_SINE
+		var ease := Tween.EASE_IN_OUT
+		match str(m[3]) if m.size() > 3 else "smooth":
+			"out":
+				trans = Tween.TRANS_QUAD
+				ease = Tween.EASE_OUT
+			"in":
+				trans = Tween.TRANS_QUAD
+				ease = Tween.EASE_IN
+			"snap":
+				trans = Tween.TRANS_EXPO
+				ease = Tween.EASE_IN
+			"pop":
+				trans = Tween.TRANS_EXPO
+				ease = Tween.EASE_OUT
+		_to(_swing, node, [m[1], m[2]], maxf(0.001, float(m[0])), trans, ease)
+	_to(_swing, node, rest, 0.18)
+
 ## Execution choreography; the blow lands at `impact` seconds.
 func execute(weapon_id: String, impact: float) -> void:
 	if _swing and _swing.is_valid():

@@ -48,6 +48,7 @@ giant_scythe/
   characters/*.cfg     ; playable characters
   enemies/*.cfg        ; new enemies
   arenas/*.cfg         ; levels, with their own sky
+  glory/*.cfg          ; glory kills
   sounds/*.wav|ogg     ; replace gun, swing, hit, kill, glory, dash, hurt, stagger
 ```
 
@@ -216,6 +217,47 @@ model="level.glb"      ; optional modelled level; its surfaces become solid
 ```
 
 Enemies walk straight at the player and hop obstacles; they cannot path around mazes.
+
+## Glory kills
+
+Each glory kill is one file in `glory/`. The game picks the most specific one that fits what the
+player is doing: the weapon, the melee style, the body part the crosshair is on, and the approach
+(front, from behind, in the air). Ties are picked by `weight`, never the same one twice in a row.
+
+```ini
+[glory]
+name="Beheading"
+
+[match]                ; "any" matches everything; more specific matches win
+weapon="melee"         ; any, melee, gun
+melee_style="any"      ; any, combo, stab, wide, overhead
+zone="head"            ; any, head, torso, legs, arm
+approach="any"         ; any, front, behind, air
+weight=1.0
+
+[effect]
+gore="head"            ; none, head, arm, leg, legs, gut, halve, crush, cleave
+heal=1.0               ; times the normal glory-kill heal
+
+[timing]
+impact=0.27            ; seconds until the blow lands
+duration=0.85          ; the whole thing (you are invulnerable meanwhile)
+distance=1.05          ; how close you stand
+
+[camera]
+look="head"            ; auto, head, torso, legs
+crouch=0.0             ; 0-1, drop the view
+shake=0.9
+fov=10.0
+
+[motion]               ; the weapon's path: [seconds, position, rotation degrees, ease] or [seconds] to hold
+moves=[[0.22, Vector3(0.55, -0.08, -0.36), Vector3(26, -85, -82), "out"], [0.05, Vector3(0.05, -0.14, -0.66), Vector3(24, 0, -88), "snap"], [0.12]]
+```
+
+Eases: `smooth`, `out`, `in`, `snap` (sudden), `pop`. Positions are in front of the camera
+(x right, y up, -z forward). Easiest start: copy a built-in one in the Mod Maker (Glory kill) and
+change numbers. `gore` removes bones named in the theme's `[execution]` section (head_bone,
+arm_l_bone, arm_r_bone, leg_l_bone, leg_r_bone, torso_bone); a model without them still gets the gibs.
 
 ## Themes
 

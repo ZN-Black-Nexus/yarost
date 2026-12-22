@@ -46,6 +46,13 @@ decided when each one spawns. Only those get dazed and marked; the rest fight un
 - Staggered enemies can still be killed normally; if you wait too long the stagger wears off,
   and an enemy only staggers once.
 
+**Variety.** The kill depends on what you do: the weapon in hand (and a melee weapon's style),
+the body part your crosshair is on when you press F (look at the head, torso, legs or an arm side),
+and your approach (facing them, from behind, or in the air). The prompt names the kill you will do,
+for example "[F] GLORY KILL - Leg Sweep". Examples: beheading, skull split (overhead weapons),
+waist cut (wide weapons), back stab, throat slit, plunge from the air, and for guns face shot, knee
+shot, arm shot, double tap, behind the head and point down. Mods can add more (see MODDING.md).
+
 ## Impact feedback ("juice")
 
 Everything below is generic code, so it works with any theme's models and animations:

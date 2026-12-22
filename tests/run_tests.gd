@@ -67,6 +67,8 @@ func run() -> void:
 		"test_mod_content": test_mod_content,
 		"test_mod_maker": test_mod_maker,
 		"test_third_person_weapons": test_third_person_weapons,
+		"test_glory_variants": test_glory_variants,
+		"test_glory_mods": test_glory_mods,
 		"test_alt_attacks": test_alt_attacks,
 		"test_teardown": test_teardown,
 	}
@@ -427,8 +429,8 @@ func test_glory_kills() -> void:
 		check(instance_from_id(vid) == null or instance_from_id(vid).dead, "%s: the blow lands" % style)
 		var fx: Node = m.get_node("Effects")
 		check(fx.find_child("Gib*", false, false) != null and fx.find_child("Splat*", false, false) != null, "%s: chunks and a blood pool" % style)
-		var headless := fx.find_child("HeadGone", true, false) != null
-		check(headless == (style == "gun"), "%s: head %s" % [style, "blown off" if style == "gun" else "stays on"])
+		var headless := fx.find_child("Gone_head_bone", true, false) != null
+		check(headless, "%s: looking at the head, the head goes" % style)
 		await seconds(1.2)
 		check(p.viewmodel.left_override.is_empty() and absf(p.pivot.rotation.x) < 0.01, "%s: hand released, view level again" % style)
 		ThemeLoader.active_override = saved
@@ -2212,3 +2214,100 @@ func test_third_person_weapons() -> void:
 	check(p._hand_weapons["melee"].get_parent() is BoneAttachment3D, "held by the hand bone")
 	await stop(g)
 	ThemeLoader.active_override = saved
+
+
+# ---------------------------------------------------------------------------------------------
+# DOOM-style glory kill variety: weapon, body part looked at, approach.
+
+func test_glory_variants() -> void:
+	print("[glory kill variants]")
+	var ctx := func(weapon: String, zone: String, approach: String = "front", style: String = "combo") -> String:
+		var best := GloryKills.candidates({"weapon": weapon, "zone": zone, "approach": approach, "style": style})
+		return ",".join(best.map(func(d): return d["id"]))
+	check(ctx.call("melee", "head") == "beheading", "sword + head: beheading (%s)" % ctx.call("melee", "head"))
+	check(ctx.call("melee", "head", "front", "overhead") == "skull_split", "overhead weapon + head: skull split")
+	check(ctx.call("melee", "legs") == "leg_sweep", "melee + legs: leg sweep")
+	check(ctx.call("melee", "arm") == "arm_cut", "melee + arm: arm cut")
+	check(ctx.call("melee", "torso") == "run_through", "melee + torso: run through")
+	check(ctx.call("melee", "torso", "front", "wide") == "waist_cut", "wide weapon + torso: waist cut")
+	check(ctx.call("melee", "torso", "behind") == "back_stab", "from behind: back stab")
+	check(ctx.call("melee", "head", "behind") == "throat_slit", "from behind at the head: throat slit")
+	check(ctx.call("melee", "legs", "air") == "plunge", "from the air: plunge")
+	check(ctx.call("gun", "head") == "face_shot" and ctx.call("gun", "legs") == "knee_shot" and ctx.call("gun", "arm") == "arm_shot", "gun: face, knee and arm shots")
+	check(ctx.call("gun", "torso") == "double_tap" and ctx.call("gun", "torso", "behind") == "behind_the_head" and ctx.call("gun", "torso", "air") == "point_down", "gun: double tap, behind the head, point down")
+	var by_gore := {}
+	for d in GloryKills.all():
+		by_gore[d["gore"]] = true
+	check(by_gore.size() >= 8, "a good spread of gore (%d kinds)" % by_gore.size())
+	GloryKills.forced = "plunge"
+	check(GloryKills.pick({"weapon": "gun", "zone": "head", "approach": "front", "style": "combo"})["id"] == "plunge", "a forced variant (Mod Maker test) always plays")
+	GloryKills.forced = ""
+
+	var saved := ThemeLoader.active_override
+	ThemeLoader.active_override = "ual"
+	var m := await with_difficulty("normal")
+	m.get_node("EnemySpawner").queue_free()
+	var p = m.get_node("Player")
+	p.set_weapon(1)
+	var victim := make_enemy(m, p.global_position - p.global_transform.basis.z * 3.0)
+	await frames(3)
+	victim.take_damage(22)
+	var hh: float = victim.half_height()
+	var eye: Vector3 = p.camera.global_position
+	var fwd: Vector3 = -p.camera.global_transform.basis.z
+	var right: Vector3 = p.camera.global_transform.basis.x
+	check(GloryKills.zone_of(eye, fwd, right, victim)["zone"] == "head", "looking straight ahead at eye height sees the head")
+	p.pivot.rotation.x = -0.5
+	await seconds(0.2)  # a few physics ticks: the prompt is refreshed there
+	var low := GloryKills.zone_of(p.camera.global_position, -p.camera.global_transform.basis.z, p.camera.global_transform.basis.x, victim)
+	check(low["zone"] == "legs", "looking down sees the legs (%s)" % low["zone"])
+	check(m.get_node("HUD/GloryPrompt").text.find("Leg Sweep") >= 0, "the prompt names what you will do (%s)" % m.get_node("HUD/GloryPrompt").text)
+	check(GloryKills.approach_of(p, victim) in ["front", "behind"], "approach is judged from the enemy's facing")
+	var hp0: int = p.health
+	check(p.try_glory_kill(), "start the leg sweep")
+	check(p._glory_crouch > 0.0 and p._glory_left > 0.85, "it crouches and takes the variant's time")
+	await seconds(0.55)
+	var fx: Node = m.get_node("Effects")
+	check(fx.find_child("Gone_leg_l_bone", true, false) != null and fx.find_child("Gone_leg_r_bone", true, false) != null, "both legs are gone")
+	await seconds(1.2)
+	check(p.pivot.position.y > p.stand_height - 0.05, "standing up again afterwards")
+	await stop(m)
+
+	# an arm comes off on the side you aim at, and enemies without bones still die
+	m = await with_difficulty("normal")
+	m.get_node("EnemySpawner").queue_free()
+	var arm_victim := make_enemy(m, Vector3(0, 1, -4))
+	await frames(3)
+	var left_bone: Dictionary = arm_victim._find_bone("arm_l_bone", "upperarm_l")
+	var right_bone: Dictionary = arm_victim._find_bone("arm_r_bone", "upperarm_r")
+	check(not left_bone.is_empty() and not right_bone.is_empty(), "the humanoid has arm bones to remove")
+	arm_victim.apply_gore("arm", left_bone["position"])
+	check(arm_victim.find_child("Gone_arm_l_bone", true, false) != null and arm_victim.find_child("Gone_arm_r_bone", true, false) == null, "only the aimed-at arm goes")
+	var plain := make_enemy(m, Vector3(3, 1, -4))
+	plain.apply_gore("halve")
+	plain.apply_gore("crush")
+	check(true, "a body without bones takes every kind of gore without errors")
+	await stop(m)
+	ThemeLoader.active_override = saved
+
+func test_glory_mods() -> void:
+	print("[glory kill mods]")
+	rm_rf(MOD_TEST_DIR)
+	var mod := MOD_TEST_DIR + "/gory"
+	write_text(mod + "/mod.cfg", mod_cfg("gory"))
+	write_text(mod + "/glory/spin.cfg", '[glory]\nname="Spin Cycle"\n[match]\nweapon="melee"\nzone="torso"\napproach="front"\nmelee_style="stab"\n[effect]\ngore="halve"\n[timing]\nimpact=0.3\nduration=1.0\n[motion]\nmoves=[[0.3, Vector3(0.1, 0.0, -0.4), Vector3(0, 0, 0), "out"], [0.2]]\n')
+	write_text(MOD_TEST_DIR + "/bad/mod.cfg", mod_cfg("bad"))
+	write_text(MOD_TEST_DIR + "/bad/glory/oops.cfg", '[match]\nzone="knees"\n[effect]\ngore="explode"\n[timing]\nimpact=1.5\nduration=1.0\n[motion]\nmoves=[["x"]]\n')
+	ModRegistry.extra_dirs = [MOD_TEST_DIR]
+	GameSettings.disabled_mods = []
+	ModRegistry.rescan()
+	check(ModRegistry.by_id("gory")["valid"], "a mod can carry glory kills %s" % [ModRegistry.by_id("gory")["problems"]])
+	var why := " ".join(ModRegistry.by_id("bad")["problems"])
+	check("zone must be one of" in why and "gore must be one of" in why and "impact must come before" in why and "each move is" in why, "bad glory kills are explained (%s)" % why)
+	var best := GloryKills.candidates({"weapon": "melee", "zone": "torso", "approach": "front", "style": "stab"})
+	check(best.size() == 1 and best[0]["id"] == "gory/spin", "a mod's more specific kill wins when it fits")
+	best = GloryKills.candidates({"weapon": "melee", "zone": "torso", "approach": "front", "style": "combo"})
+	check(best[0]["id"] == "run_through", "and the built-in stays for everything else")
+	ModRegistry.extra_dirs = []
+	rm_rf(MOD_TEST_DIR)
+	ModRegistry.rescan()

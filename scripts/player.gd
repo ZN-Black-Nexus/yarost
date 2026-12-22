@@ -60,6 +60,10 @@ var _slide_speed := 0.0
 var glory_heal := 25
 var _glory_left := 0.0
 var _glory_prompt := false
+var _glory_label := ""
+var _glory_heal_mult := 1.0
+var _glory_crouch := 0.0
+var _glory_pick := {}  # {key, variant, name}: the variant the prompt promised
 var trauma := 0.0
 var _fov_kick := 0.0
 var viewmodel: Node3D
@@ -641,7 +645,10 @@ func _physics_process(delta: float) -> void:
 		_slide_left -= delta
 	else:
 		_accelerate(dir, delta)
-	pivot.position.y = move_toward(pivot.position.y, slide_height if _slide_left > 0.0 else stand_height, 6.0 * delta)
+	var eye_target := slide_height if _slide_left > 0.0 else stand_height
+	if _glory_left > 0.0 and _glory_crouch > 0.0:
+		eye_target = stand_height * (1.0 - _glory_crouch * 0.45)
+	pivot.position.y = move_toward(pivot.position.y, eye_target, 6.0 * delta)
 	if regen_per_sec > 0.0 and health < max_health:
 		_regen_acc += regen_per_sec * delta
 		if _regen_acc >= 1.0:
@@ -763,45 +770,74 @@ func find_glory_target() -> Node3D:
 			best_dist = dist
 	return best
 
-## DOOM-style execution: lunge to the nearest staggered enemy, kill it, heal, brief hit-stop.
-## Invulnerable for the duration. Returns false if there is nothing to execute.
+## What a glory kill on this target would be right now: weapon, what you are looking at, how
+## you came at them. The prompt shows its name, and the kill plays exactly that one.
+func glory_plan(target: Node3D) -> Dictionary:
+	var look := GloryKills.zone_of(camera.global_position, -camera.global_transform.basis.z, camera.global_transform.basis.x, target)
+	var ctx := {
+		"weapon": WEAPONS[weapon], "style": str(melee_def.get("style", "combo")),
+		"zone": look["zone"], "approach": GloryKills.approach_of(self, target),
+	}
+	var key := "%d|%s" % [target.get_instance_id(), str(ctx)]
+	if _glory_pick.get("key", "") != key:
+		_glory_pick = {"key": key, "variant": GloryKills.pick(ctx), "point": look["point"], "ctx": ctx}
+	_glory_pick["point"] = look["point"]
+	return _glory_pick
+
+## DOOM-style execution: lunge to the nearest staggered enemy and kill it the way the weapon, the
+## body part you are looking at and your approach call for. Invulnerable for the duration.
+## Returns false if there is nothing to execute.
 func try_glory_kill() -> bool:
 	if dead or _glory_left > 0.0:
 		return false
 	var target := find_glory_target()
 	if target == null:
 		return false
-	_glory_left = GLORY_INVULN
+	var plan := glory_plan(target)
+	var variant: Dictionary = plan["variant"]
+	if variant.is_empty():
+		variant = ContentDefs.get_def("glory", "run_through")
+	GloryKills.played(variant)
+	_glory_pick = {}
+	_glory_left = float(variant["duration"])
+	_glory_heal_mult = float(variant["heal"])
+	_glory_crouch = float(variant["crouch"])
 	_slide_left = 0.0
 	_dash_left = 0.0
 	var flat := target.global_position - global_position
 	flat.y = 0.0
 	if flat.length() > 0.01:
 		rotation.y = atan2(-flat.x, -flat.z)  # face the victim
-	_execute(target, flat.normalized(), WEAPONS[weapon])
+	_execute(target, flat.normalized(), WEAPONS[weapon], variant, plan["point"])
 	return true
 
-## The staged kill: lunge and grab, wind up, then the blow (impale and rip out with melee, or
-## a shot to the face with the gun).
-func _execute(target: Node3D, toward: Vector3, weapon_id: String) -> void:
+## The staged kill: lunge and grab, wind up, then the blow described by the variant.
+func _execute(target: Node3D, toward: Vector3, weapon_id: String, variant: Dictionary, aim: Vector3) -> void:
 	target.hold_for_execution()
-	var neck: Vector3 = target.neck_position()
-	var stop := target.global_position - toward * GLORY_STOP_DIST
+	var impact := float(variant["impact"])
+	var look_zone := str(variant["look"])
+	if look_zone == "auto":
+		look_zone = "torso"
+	var focus: Vector3 = target.zone_point(look_zone)
+	var stop := target.global_position - toward * float(variant["distance"])
 	stop.y = global_position.y
-	var look := atan2(neck.y - (stop.y + stand_height), GLORY_STOP_DIST)
+	var look := atan2(focus.y - (stop.y + stand_height * (1.0 - _glory_crouch * 0.45)), float(variant["distance"]))
 	var tween := create_tween().set_parallel(true)
 	tween.tween_property(self, "global_position", stop, GLORY_LUNGE_TIME)
-	tween.tween_property(pivot, "rotation:x", clampf(look, -0.6, 0.4), GLORY_LUNGE_TIME)
-	viewmodel.execute(weapon_id, GLORY_IMPACT_TIME)
-	_grab(target.get_instance_id(), GLORY_IMPACT_TIME + 0.2)
+	tween.tween_property(pivot, "rotation:x", clampf(look, -0.7, 0.5), GLORY_LUNGE_TIME)
+	if (variant["moves"] as Array).is_empty():
+		viewmodel.execute(weapon_id, impact)
+	else:
+		viewmodel.play_moves(weapon_id, variant["moves"])
+	_grab(target.get_instance_id(), impact + 0.2)
 	_body_oneshot("melee" if weapon_id == "melee" else "glory")
 	_weapon_anim(weapon_id, "equip")
 	Sfx.play(self, "swing", -4.0)
 	_fov_kick = -8.0  # the view closes in on the victim
 	var finish := create_tween()
-	finish.tween_interval(GLORY_IMPACT_TIME)
-	finish.tween_callback(_impact.bind(target.get_instance_id(), weapon_id))
-	finish.tween_interval(GLORY_INVULN - GLORY_IMPACT_TIME - 0.15)
+	finish.tween_interval(impact)
+	finish.tween_callback(_impact.bind(target.get_instance_id(), weapon_id, variant, aim))
+	finish.tween_interval(maxf(0.0, float(variant["duration"]) - impact - 0.15))
 	finish.tween_property(pivot, "rotation:x", 0.0, 0.15)
 
 ## Left hand holds the victim by the throat for `time` seconds.
@@ -815,9 +851,9 @@ func _grab(target_id: int, time: float) -> void:
 	tween.tween_method(update, 0.0, 1.0, time)
 	tween.tween_callback(func(): viewmodel.left_override = {})
 
-func _impact(target_id: int, weapon_id: String) -> void:
+func _impact(target_id: int, weapon_id: String, variant: Dictionary, aim: Vector3) -> void:
 	var target := instance_from_id(target_id) as Node3D
-	if dead or target == null or not target.glory_kill(weapon_id):
+	if dead or target == null or not target.glory_kill(variant, aim):
 		return
 	if weapon_id == "gun":
 		_weapon_anim("gun", "attack")
@@ -825,8 +861,8 @@ func _impact(target_id: int, weapon_id: String) -> void:
 		Sfx.play(self, "gun", 0.0)
 	else:
 		_weapon_anim("melee", "attack")
-	add_trauma(0.85)
-	_fov_kick = 10.0
+	add_trauma(float(variant["shake"]))
+	_fov_kick = float(variant["fov"])
 	_hitstop()
 	var hud := get_node_or_null("/root/Main/HUD")
 	if hud and hud.has_method("flash_damage"):
@@ -837,13 +873,18 @@ func _hitstop() -> void:
 	Juice.hitstop(get_tree(), HITSTOP_SCALE, HITSTOP_TIME)
 
 func _update_glory_prompt() -> void:
-	var available := not dead and _glory_left <= 0.0 and find_glory_target() != null
-	if available == _glory_prompt:
+	var target: Node3D = null if (dead or _glory_left > 0.0) else find_glory_target()
+	var label := ""
+	if target != null:
+		var plan := glory_plan(target)
+		label = str(plan["variant"].get("name", ""))
+	if (target != null) == _glory_prompt and label == _glory_label:
 		return
-	_glory_prompt = available
+	_glory_prompt = target != null
+	_glory_label = label
 	var hud := get_node_or_null("/root/Main/HUD")
 	if hud and hud.has_method("set_glory_prompt"):
-		hud.set_glory_prompt(available)
+		hud.set_glory_prompt(_glory_prompt, label)
 
 func heal(amount: int) -> void:
 	if dead or amount <= 0:
@@ -857,7 +898,7 @@ func on_enemy_killed(source: String) -> void:
 	if source == "melee":
 		amount += melee_heal_bonus
 	elif source == "glory":
-		amount += glory_heal
+		amount += roundi(glory_heal * _glory_heal_mult)
 	add_trauma(0.15)
 	heal(amount)
 

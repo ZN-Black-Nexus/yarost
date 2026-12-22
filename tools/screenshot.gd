@@ -66,6 +66,13 @@ func run():
 		m.add_child(v)
 		await process_frame
 		v.take_damage(22 if scene_name == "enemy" else 50)
+		if OS.get_environment("SHOT_GLORY_PITCH") != "":
+			# SHOT_GLORY_PITCH=<radians>: look there and start the glory kill (then SHOT_FRAMES/SHOT_DELAY pick the moment)
+			v.position.x = 0.0
+			var gp: Node = m.get_node("Player")
+			gp.pivot.rotation.x = float(OS.get_environment("SHOT_GLORY_PITCH"))
+			await create_timer(0.2).timeout
+			gp.try_glory_kill()
 	if OS.get_environment("SHOT_FIGHT") == "1":
 		var victims: Array = []
 		for x in [-1.5, 0.0, 1.5]:

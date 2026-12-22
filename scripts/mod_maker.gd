@@ -9,13 +9,16 @@ const S := TYPE_STRING
 const B := TYPE_BOOL
 const C := TYPE_COLOR
 const V := TYPE_VECTOR3
-const KIND_NAMES := {"weapons": "Weapon", "characters": "Character", "enemies": "Enemy", "arenas": "Arena"}
+const KIND_NAMES := {"weapons": "Weapon", "characters": "Character", "enemies": "Enemy", "arenas": "Arena", "glory": "Glory kill"}
 ## Settings the form cannot show (they are kept as they are in the template).
-const HIDDEN := ["boxes", "pads"]
+const HIDDEN := ["boxes", "pads", "moves"]
 const OPTIONS := {
 	"slot": ["melee", "gun"], "blade_axis": ["-z", "+z", "+y", "-y", "+x", "-x"],
 	"style": ["combo", "stab", "wide", "overhead"], "base": ["basic", "heavy", "crawler"],
 	"type": ["default", "whirlwind", "blast", "none"], "rig": ["", "humanoid"],
+	"weapon": ["any", "melee", "gun"], "zone": ["any", "head", "torso", "legs", "arm"],
+	"approach": ["any", "front", "behind", "air"], "gore": ["none", "head", "arm", "leg", "legs", "gut", "halve", "crush", "cleave"],
+	"look": ["auto", "head", "torso", "legs"], "melee_style": ["any", "combo", "stab", "wide", "overhead"],
 }
 const FILE_FILTERS := {"model": "*.glb, *.gltf ; 3D model", "floor_texture": "*.png, *.jpg ; Image", "sky_image": "*.png, *.jpg, *.webp ; Panorama image"}
 
@@ -157,6 +160,7 @@ static func import_file(mod_slug: String, kind: String, source: String) -> Strin
 ## Makes the item the one used on the next run.
 static func use_for_test(kind: String, item_id: String) -> void:
 	test_enemy = ""
+	GloryKills.forced = ""
 	match kind:
 		"weapons":
 			GameSettings.loadout[str(WeaponDefs.get_def(item_id).get("slot", "melee"))] = item_id
@@ -166,6 +170,8 @@ static func use_for_test(kind: String, item_id: String) -> void:
 			GameSettings.loadout["arena"] = item_id
 		"enemies":
 			test_enemy = item_id
+		"glory":
+			GloryKills.forced = item_id
 	GameSettings.save_settings()
 
 ## A zip other people can drop into their mods folder. Returns its path ("" on failure).

@@ -9,6 +9,7 @@ signal menu_requested
 @onready var dash_label: Label = $DashLabel
 @onready var alt_label: Label = $AltLabel
 @onready var glory_prompt: Label = $GloryPrompt
+var _glory_prompt_text := ""
 @onready var damage_flash: ColorRect = $DamageFlash
 @onready var game_over: Control = $GameOver
 @onready var game_over_text: Label = $GameOver/VBox/Summary
@@ -54,8 +55,11 @@ func set_alt(alt_name: String, cooldown: float) -> void:
 	alt_label.visible = alt_name != ""
 	alt_label.text = "%s: %s" % [alt_name, "ready" if cooldown <= 0.0 else "%.1f" % cooldown]
 
-func set_glory_prompt(on: bool) -> void:
+func set_glory_prompt(on: bool, variant_name: String = "") -> void:
 	glory_prompt.visible = on
+	if _glory_prompt_text == "":
+		_glory_prompt_text = glory_prompt.text
+	glory_prompt.text = _glory_prompt_text if variant_name == "" else "%s  -  %s" % [_glory_prompt_text, variant_name]
 
 ## Red vignette-ish flash when the player is hurt (strength 0..1).
 func flash_damage(strength: float) -> void:

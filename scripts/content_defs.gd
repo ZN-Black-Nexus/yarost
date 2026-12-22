@@ -5,7 +5,12 @@ extends RefCounted
 ## it drives defaults, validation (and could drive an in-game editor later).
 ## Entry: key -> [section, type, default, min, max]. A null default means "leave as it is".
 
-const KINDS: Array[String] = ["characters", "enemies", "arenas"]
+const KINDS: Array[String] = ["characters", "enemies", "arenas", "glory"]
+const GLORY_WEAPONS := ["any", "melee", "gun"]
+const GLORY_ZONES := ["any", "head", "torso", "legs", "arm"]
+const GLORY_APPROACHES := ["any", "front", "behind", "air"]
+const GLORY_STYLES := ["any", "combo", "stab", "wide", "overhead"]
+const GLORY_GORE := ["none", "head", "arm", "leg", "legs", "gut", "halve", "crush", "cleave"]
 const N := TYPE_FLOAT
 const S := TYPE_STRING
 const B := TYPE_BOOL
@@ -35,6 +40,17 @@ const SCHEMA := {
 		"glory_chance": ["stats", N, null, 0.0, 1.0],
 		"weight": ["spawn", N, 1.0, 0.0, 100.0], "first_wave": ["spawn", N, 1, 1, 100],
 		"only": ["spawn", B, false],
+	},
+	"glory": {
+		"name": ["glory", S, ""], "description": ["glory", S, ""],
+		"weapon": ["match", S, "any"], "melee_style": ["match", S, "any"], "zone": ["match", S, "any"],
+		"approach": ["match", S, "any"], "weight": ["match", N, 1.0, 0.0, 100.0],
+		"gore": ["effect", S, "none"], "heal": ["effect", N, 1.0, 0.0, 5.0],
+		"impact": ["timing", N, 0.25, 0.1, 2.0], "duration": ["timing", N, 0.85, 0.3, 4.0],
+		"distance": ["timing", N, 1.05, 0.4, 3.0],
+		"look": ["camera", S, "auto"], "crouch": ["camera", N, 0.0, 0.0, 1.0],
+		"shake": ["camera", N, 0.85, 0.0, 2.0], "fov": ["camera", N, 10.0, -20.0, 30.0],
+		"moves": ["motion", A, []],
 	},
 	"arenas": {
 		"name": ["arena", S, ""], "description": ["arena", S, ""],
@@ -136,6 +152,20 @@ static func validate(d: Dictionary) -> Array[String]:
 		p.append("%s: base must be basic, heavy or crawler" % label)
 	if d.get("rig", "") != "" and not ModelLoader.rig_exists(str(d["rig"])):
 		p.append("%s: unknown rig '%s'" % [label, d["rig"]])
+	if d["kind"] == "glory":
+		for pair in [["weapon", GLORY_WEAPONS], ["melee_style", GLORY_STYLES], ["zone", GLORY_ZONES], ["approach", GLORY_APPROACHES], ["gore", GLORY_GORE], ["look", ["auto", "head", "torso", "legs"]]]:
+			if not (pair[1] as Array).has(str(d[pair[0]])):
+				p.append("%s: %s must be one of %s" % [label, pair[0], pair[1]])
+		if true:
+			if (d["moves"] as Array).size() > 20:
+				p.append("%s: at most 20 moves" % label)
+			for m in d["moves"]:
+				var ok: bool = m is Array and (m.size() == 1 or (m.size() >= 3 and m[1] is Vector3 and m[2] is Vector3)) and (m[0] is float or m[0] is int)
+				if not ok or float(m[0]) < 0.0 or float(m[0]) > 3.0:
+					p.append("%s: each move is [seconds] or [seconds, Vector3(position), Vector3(rotation degrees), \"ease\"]" % label)
+					break
+			if float(d["impact"]) > float(d["duration"]):
+				p.append("%s: impact must come before duration ends" % label)
 	if d["kind"] == "arenas" and p.is_empty():
 		for box in d["boxes"]:
 			if not (box is Array and box.size() >= 2 and box[0] is Vector3 and box[1] is Vector3):

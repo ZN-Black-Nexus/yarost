@@ -29,6 +29,7 @@ func _ready() -> void:
 	UiStyle.heading(%RunTitle, 26)
 	description.add_theme_color_override("font_color", UiStyle.DIM)
 	ModMaker.test_enemy = ""
+	GloryKills.forced = ""
 	mod_maker = ModMakerMenu.new()
 	mod_maker.name = "ModMaker"
 	add_child(mod_maker)
