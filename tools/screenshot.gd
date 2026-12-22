@@ -7,7 +7,9 @@ func run():
 		ModRegistry.rescan()
 	var weapon_env := OS.get_environment("SHOT_LOADOUT")  # e.g. melee=dagger/dagger
 	if weapon_env != "":
-		GameSettings.loadout = {weapon_env.get_slice("=", 0): weapon_env.get_slice("=", 1)}
+		GameSettings.loadout = {}
+		for pair in weapon_env.split(","):  # e.g. character=acrobat,arena=pit
+			GameSettings.loadout[pair.get_slice("=", 0)] = pair.get_slice("=", 1)
 	if OS.get_environment("SHOT_THEME") != "":
 		ThemeLoader.active_override = OS.get_environment("SHOT_THEME")
 	if OS.get_environment("SHOT_SCENE") != "":
@@ -55,8 +57,10 @@ func run():
 		cam_p.set_process(false)
 		var v := OS.get_environment("SHOT_CAM").split(",")
 		cam_p.camera.global_position = cam_p.global_position + Vector3(float(v[0]), float(v[1]), float(v[2]))
-		cam_p.camera.look_at(cam_p.global_position + Vector3(0, 1.1, 0))
+		cam_p.camera.look_at(cam_p.global_position + Vector3(0, 1.1 * cam_p.size, 0))
 	m.get_node("EnemySpawner").queue_free()
+	if OS.get_environment("SHOT_NOHUD") == "1":
+		m.get_node("HUD").visible = false
 	if OS.get_environment("SHOT_GLORY") == "1":
 		var scene_name := "enemy" if OS.get_environment("SHOT_GLORY_TYPE") == "" else OS.get_environment("SHOT_GLORY_TYPE")
 		var v: Node3D = (load("res://scenes/%s.tscn" % scene_name) as PackedScene).instantiate()
@@ -106,6 +110,9 @@ func run():
 func _save() -> void:
 	var img := root.get_viewport().get_texture().get_image()
 	print("img ", img.get_size() if img else "null")
+	if img and OS.get_environment("SHOT_SIZE") != "":  # e.g. 480x270
+		var wh := OS.get_environment("SHOT_SIZE").split("x")
+		img.resize(int(wh[0]), int(wh[1]), Image.INTERPOLATE_LANCZOS)
 	if img:
 		img.save_png(OS.get_environment("SHOT_OUT") if OS.get_environment("SHOT_OUT") != "" else "/tmp/yarost_shot.png")
 	quit()

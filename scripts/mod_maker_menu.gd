@@ -231,13 +231,19 @@ func _add_row(f: Array, path: String, values: Dictionary) -> void:
 func _make_control(f: Array, current) -> Array:
 	var key: String = f[1]
 	var type: int = f[2]
-	if ModMaker.OPTIONS.has(key) and type == TYPE_STRING:
+	var choices: Array = ModMaker.options_for(key) if type == TYPE_STRING else []
+	if not choices.is_empty():
 		var o := OptionButton.new()
-		var options: Array = ModMaker.OPTIONS[key]
-		for item in options:
-			o.add_item(item if item != "" else "(none)")
-		o.select(maxi(0, options.find(str(current))))
-		return [o, func(): return options[o.selected], func(v): o.select(maxi(0, options.find(str(v))))]
+		var values := []
+		for pair in choices:
+			o.add_item(str(pair[1]))
+			values.append(pair[0])
+		var kept := str(current)
+		if not values.has(kept):  # a reference to something not installed: keep it as written
+			values.append(kept)
+			o.add_item(kept)
+		o.select(maxi(0, values.find(kept)))
+		return [o, func(): return values[o.selected], func(v): o.select(maxi(0, values.find(str(v))))]
 	match type:
 		TYPE_FLOAT:
 			var sb := SpinBox.new()

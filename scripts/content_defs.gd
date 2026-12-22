@@ -5,7 +5,7 @@ extends RefCounted
 ## it drives defaults, validation (and could drive an in-game editor later).
 ## Entry: key -> [section, type, default, min, max]. A null default means "leave as it is".
 
-const KINDS: Array[String] = ["characters", "enemies", "arenas", "glory"]
+const KINDS: Array[String] = ["characters", "enemies", "arenas", "glory", "loadouts"]
 const GLORY_WEAPONS := ["any", "melee", "gun"]
 const GLORY_ZONES := ["any", "head", "torso", "legs", "arm"]
 const GLORY_APPROACHES := ["any", "front", "behind", "air"]
@@ -41,6 +41,11 @@ const SCHEMA := {
 		"weight": ["spawn", N, 1.0, 0.0, 100.0], "first_wave": ["spawn", N, 1, 1, 100],
 		"only": ["spawn", B, false],
 	},
+	"loadouts": {
+		"name": ["loadout", S, ""], "description": ["loadout", S, ""], "preview": ["loadout", S, ""],
+		"character": ["pick", S, "soldier"], "arena": ["pick", S, ""], "melee": ["pick", S, ""],
+		"gun": ["pick", S, ""], "theme": ["pick", S, ""],
+	},
 	"glory": {
 		"name": ["glory", S, ""], "description": ["glory", S, ""],
 		"weapon": ["match", S, "any"], "melee_style": ["match", S, "any"], "zone": ["match", S, "any"],
@@ -67,7 +72,7 @@ const SCHEMA := {
 	},
 }
 ## Keys naming a file next to the .cfg.
-const FILE_KEYS := ["model", "floor_texture", "sky_image"]
+const FILE_KEYS := ["model", "floor_texture", "sky_image", "preview"]
 
 static var _cache := {}
 static var _generation := -1
@@ -214,3 +219,69 @@ static func tint(root: Node, color: Variant) -> void:
 				copy.albedo_color = color
 				_tinted[key] = copy
 			mi.set_surface_override_material(s, _tinted[key])
+
+## --- Loadouts: a named bundle of character, arena, weapons and theme, shown as a card ---------
+
+## A reference inside a loadout ("scythe") means the game's own item of that name, or else one
+## from the same mod as the loadout ("giant_scythe/scythe"). "" = not resolvable.
+static func resolve_ref(loadout: Dictionary, field: String, ref: String) -> String:
+	var found := func(id: String) -> bool:
+		match field:
+			"character":
+				return not get_def("characters", id).is_empty()
+			"arena":
+				return not get_def("arenas", id).is_empty()
+			"theme":
+				return ThemeLoader.list_themes().has(id)
+		return not WeaponDefs.get_def(id).is_empty()
+	if found.call(ref):
+		return ref
+	var own := str(loadout["id"])
+	if own.contains("/") and not ref.contains("/"):
+		var prefixed := "%s/%s" % [own.get_slice("/", 0), ref]
+		if found.call(prefixed):
+			return prefixed
+	return ""
+
+## {character, arena, melee, gun, theme} -> resolved ids, or {} if any named thing is not installed.
+static func loadout_picks(d: Dictionary) -> Dictionary:
+	var out := {}
+	for field in ["character", "arena", "melee", "gun", "theme"]:
+		var ref := str(d[field])
+		if ref == "":
+			out[field] = ""
+			continue
+		var id := resolve_ref(d, field, ref)
+		if id == "":
+			return {}
+		out[field] = id
+	return out
+
+static func loadout_matches(d: Dictionary) -> bool:
+	var picks := loadout_picks(d)
+	if picks.is_empty():
+		return false
+	return picks["character"] == str(selected_character()["id"]) \
+		and picks["arena"] == str(selected_arena().get("id", "")) \
+		and picks["melee"] in ["", str(WeaponDefs.selected("melee")["id"])] \
+		and picks["gun"] in ["", str(WeaponDefs.selected("gun")["id"])] \
+		and picks["theme"] in ["", ThemeLoader.active_theme()]
+
+static func apply_loadout(d: Dictionary) -> bool:
+	var picks := loadout_picks(d)
+	if picks.is_empty():
+		return false
+	GameSettings.loadout["character"] = picks["character"]
+	GameSettings.loadout["arena"] = picks["arena"]
+	for slot in ["melee", "gun"]:
+		if picks[slot] != "":
+			GameSettings.loadout[slot] = picks[slot]
+	if picks["theme"] != "":
+		GameSettings.theme = picks["theme"]
+		ThemeLoader.active_override = picks["theme"]
+	GameSettings.save_settings()
+	return true
+
+static func preview_texture(d: Dictionary) -> Texture2D:
+	var path := file_path(d, "preview")
+	return ThemeLoader.load_texture(path) if path != "" else null

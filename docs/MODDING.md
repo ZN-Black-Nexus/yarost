@@ -49,6 +49,7 @@ giant_scythe/
   enemies/*.cfg        ; new enemies
   arenas/*.cfg         ; levels, with their own sky
   glory/*.cfg          ; glory kills
+  loadouts/*.cfg       ; ready-made setups shown as cards on the main menu
   sounds/*.wav|ogg     ; replace gun, swing, hit, kill, glory, dash, hurt, stagger
 ```
 
@@ -258,6 +259,28 @@ Eases: `smooth`, `out`, `in`, `snap` (sudden), `pop`. Positions are in front of 
 (x right, y up, -z forward). Easiest start: copy a built-in one in the Mod Maker (Glory kill) and
 change numbers. `gore` removes bones named in the theme's `[execution]` section (head_bone,
 arm_l_bone, arm_r_bone, leg_l_bone, leg_r_bone, torso_bone); a model without them still gets the gibs.
+
+## Loadouts (the cards on the main menu)
+
+A loadout is a ready-made way to play: it bundles a character, an arena, weapons and a theme under
+one name and picture, so players pick one card instead of five dropdowns. Installing a mod with
+loadouts adds cards. A card only shows if everything it names is installed and enabled.
+
+```ini
+[loadout]
+name="Moonwalk"
+description="Low gravity, three extra jumps, a black sky."
+preview="card.png"      ; optional picture (about 16:9). Without one the card gets a coloured letter
+
+[pick]
+character="moonwalker" ; plain names mean the game's own item, else one from the same mod
+arena="moon"
+melee="sword"          ; "" = leave the player's choice alone
+gun="pistol"
+theme=""
+```
+
+Put it in `loadouts/`. A good card has a clear name and one sentence that says what is different.
 
 ## Themes
 

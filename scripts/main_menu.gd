@@ -16,6 +16,12 @@ var mod_maker: ModMakerMenu
 @onready var quit_button: Button = %QuitButton
 @onready var options_panel: Control = $OptionsPanel
 @onready var loadout_options := {"melee": %MeleeOption, "gun": %GunOption}
+@onready var run_box: VBoxContainer = %Run
+@onready var grid: GridContainer = %Grid
+var cards_box: HFlowContainer
+var customize_button: Button
+var cards := []
+var _card_group := ButtonGroup.new()
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -37,6 +43,7 @@ func _ready() -> void:
 	mod_maker.closed.connect(func(): maker_button.grab_focus())
 	mod_maker.play_requested.connect(start_game)
 	maker_button.pressed.connect(mod_maker.open)
+	_build_cards()
 	_fill_all()
 	play_button.pressed.connect(start_game)
 	mods_button.pressed.connect(mods_menu.open)
@@ -52,11 +59,78 @@ func _ready() -> void:
 		loadout_options[slot].item_selected.connect(_on_pick.bind(slot, loadout_options[slot]))
 	play_button.grab_focus()
 
+## Ready-made setups as cards, with the separate pickers behind "Customize" for mixing your own.
+func _build_cards() -> void:
+	var scroll := ScrollContainer.new()
+	scroll.name = "CardScroll"
+	scroll.custom_minimum_size = Vector2(0, 320)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cards_box = HFlowContainer.new()
+	cards_box.name = "Cards"
+	cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cards_box.add_theme_constant_override("h_separation", 10)
+	cards_box.add_theme_constant_override("v_separation", 10)
+	scroll.add_child(cards_box)
+	customize_button = Button.new()
+	customize_button.name = "CustomizeButton"
+	customize_button.toggle_mode = true
+	customize_button.text = "CUSTOMIZE"
+	customize_button.toggled.connect(_on_customize)
+	run_box.add_child(scroll)
+	run_box.move_child(scroll, 1)
+	run_box.add_child(customize_button)
+	run_box.move_child(customize_button, 2)
+	run_box.move_child(grid, 3)
+	_on_customize(false)
+
+func _on_customize(on: bool) -> void:
+	for child in grid.get_children():
+		var keep: bool = child == grid.get_node("DifficultyLabel") or child == difficulty_option
+		child.visible = keep or on
+	customize_button.text = "HIDE CUSTOMIZE" if on else "CUSTOMIZE"
+
+func _fill_cards() -> void:
+	for c in cards_box.get_children():
+		cards_box.remove_child(c)
+		c.queue_free()
+	cards = []
+	var defs := ContentDefs.all("loadouts").values()
+	defs.sort_custom(func(a, b):
+		var ka := [0 if a["id"] == "classic" else (1 if not str(a["id"]).contains("/") else 2), str(a["name"])]
+		var kb := [0 if b["id"] == "classic" else (1 if not str(b["id"]).contains("/") else 2), str(b["name"])]
+		return ka < kb)
+	for d in defs:
+		if ContentDefs.loadout_picks(d).is_empty():
+			continue  # needs something that is not installed
+		var card := LoadoutCard.new()
+		cards_box.add_child(card)
+		card.setup(d, _card_group)
+		card.pressed.connect(_on_card.bind(d))
+		cards.append(card)
+	_sync_cards()
+
+func _on_card(d: Dictionary) -> void:
+	ContentDefs.apply_loadout(d)
+	_fill_all()
+
+## Highlights the card that matches the current choices (none if you mixed your own).
+func _sync_cards() -> void:
+	var any := false
+	for card in cards:
+		var match_it: bool = ContentDefs.loadout_matches(card.loadout)
+		card.set_pressed_no_signal(match_it)
+		any = any or match_it
+	if not any:  # nothing matches: a custom setup
+		for card in cards:
+			card.set_pressed_no_signal(false)
+
 func start_game() -> void:
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 func _fill_all() -> void:
 	_fill_difficulties()
+	_fill_cards()
 	_fill_themes()
 	var arenas := [["", "Open field (from theme)"]]
 	for d in ContentDefs.all("arenas").values():
@@ -110,8 +184,10 @@ func _on_theme(index: int) -> void:
 	GameSettings.theme = str(theme_option.get_item_metadata(index))
 	ThemeLoader.active_override = GameSettings.theme
 	GameSettings.save_settings()
+	_sync_cards()
 
 func _on_pick(index: int, key: String, option: OptionButton) -> void:
 	GameSettings.loadout[key] = option.get_item_metadata(index)
 	GameSettings.save_settings()
 	_describe()
+	_sync_cards()

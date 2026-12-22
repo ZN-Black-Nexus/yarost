@@ -9,7 +9,7 @@ const S := TYPE_STRING
 const B := TYPE_BOOL
 const C := TYPE_COLOR
 const V := TYPE_VECTOR3
-const KIND_NAMES := {"weapons": "Weapon", "characters": "Character", "enemies": "Enemy", "arenas": "Arena", "glory": "Glory kill"}
+const KIND_NAMES := {"weapons": "Weapon", "characters": "Character", "enemies": "Enemy", "arenas": "Arena", "glory": "Glory kill", "loadouts": "Loadout"}
 ## Settings the form cannot show (they are kept as they are in the template).
 const HIDDEN := ["boxes", "pads", "moves"]
 const OPTIONS := {
@@ -20,7 +20,7 @@ const OPTIONS := {
 	"approach": ["any", "front", "behind", "air"], "gore": ["none", "head", "arm", "leg", "legs", "gut", "halve", "crush", "cleave"],
 	"look": ["auto", "head", "torso", "legs"], "melee_style": ["any", "combo", "stab", "wide", "overhead"],
 }
-const FILE_FILTERS := {"model": "*.glb, *.gltf ; 3D model", "floor_texture": "*.png, *.jpg ; Image", "sky_image": "*.png, *.jpg, *.webp ; Panorama image"}
+const FILE_FILTERS := {"preview": "*.png, *.jpg ; Picture for the card", "model": "*.glb, *.gltf ; 3D model", "floor_texture": "*.png, *.jpg ; Image", "sky_image": "*.png, *.jpg, *.webp ; Panorama image"}
 
 ## Set by "Test now" for an enemy: only that one spawns (not saved, cleared on the menu).
 static var test_enemy := ""
@@ -52,6 +52,32 @@ static func fields(kind: String) -> Array:
 		if e.size() > 4:
 			row.append_array([e[3], e[4]])
 		out.append(row)
+	return out
+
+## [value, label] pairs for a setting that picks from what is installed (empty = a free text box).
+static func options_for(key: String) -> Array:
+	var out := []
+	match key:
+		"character":
+			for d in ContentDefs.all("characters").values():
+				out.append([d["id"], d["name"]])
+		"arena":
+			out.append(["", "Open field (from theme)"])
+			for d in ContentDefs.all("arenas").values():
+				out.append([d["id"], d["name"]])
+		"melee", "gun":
+			if ContentDefs.SCHEMA["loadouts"].has(key):
+				out.append(["", "(leave as chosen)"])
+				for id in WeaponDefs.ids_for_slot(key):
+					out.append([id, WeaponDefs.get_def(id)["name"]])
+		"theme":
+			out.append(["", "(leave as chosen)"])
+			for id in ThemeLoader.list_themes():
+				out.append([id, ThemeLoader.read_info(id)["name"]])
+		_:
+			if OPTIONS.has(key):
+				for v in OPTIONS[key]:
+					out.append([v, v if v != "" else "(none)"])
 	return out
 
 static func folder_for(kind: String) -> String:
@@ -172,6 +198,8 @@ static func use_for_test(kind: String, item_id: String) -> void:
 			test_enemy = item_id
 		"glory":
 			GloryKills.forced = item_id
+		"loadouts":
+			ContentDefs.apply_loadout(ContentDefs.get_def("loadouts", item_id))
 	GameSettings.save_settings()
 
 ## A zip other people can drop into their mods folder. Returns its path ("" on failure).

@@ -69,6 +69,7 @@ func run() -> void:
 		"test_third_person_weapons": test_third_person_weapons,
 		"test_glory_variants": test_glory_variants,
 		"test_glory_mods": test_glory_mods,
+		"test_loadouts": test_loadouts,
 		"test_alt_attacks": test_alt_attacks,
 		"test_teardown": test_teardown,
 	}
@@ -2311,3 +2312,82 @@ func test_glory_mods() -> void:
 	ModRegistry.extra_dirs = []
 	rm_rf(MOD_TEST_DIR)
 	ModRegistry.rescan()
+
+# ---------------------------------------------------------------------------------------------
+# Loadout cards: ready-made setups, shown on the main menu.
+
+func test_loadouts() -> void:
+	print("[loadouts]")
+	GameSettings.loadout = {}
+	ModRegistry.extra_dirs = [ProjectSettings.globalize_path("res://examples/mods")]
+	ModRegistry.rescan()
+	var menu: Control = (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	await frames(3)
+	var names: Array = menu.cards.map(func(c): return str(c.loadout["name"]))
+	check("Classic" in names and "Acrobat in the Pit" in names and "Colossus in the Pit" in names, "built-in loadouts show as cards %s" % [names])
+	check("Reaper" in names and "Moonwalk" in names and "Assassin" in names, "mods' loadouts show up when installed")
+	check(str(menu.cards[0].loadout["name"]) == "Classic", "Classic comes first")
+	check(menu.cards[0].button_pressed, "the current (default) setup is highlighted")
+	check(not menu.arena_option.visible and menu.difficulty_option.visible, "the technical pickers are tucked away, difficulty is not")
+
+	var acrobat = menu.cards.filter(func(c): return c.loadout["name"] == "Acrobat in the Pit")[0]
+	acrobat.pressed.emit()
+	await frames(2)
+	check(GameSettings.loadout["character"] == "acrobat" and GameSettings.loadout["arena"] == "pit", "clicking a card sets character and arena")
+	var now = menu.cards.filter(func(c): return c.button_pressed)
+	check(now.size() == 1 and now[0].loadout["name"] == "Acrobat in the Pit", "and only that card is highlighted")
+	check(menu.character_option.get_item_text(menu.character_option.selected) == "Acrobat", "the customize pickers follow the card")
+
+	var reaper = menu.cards.filter(func(c): return c.loadout["name"] == "Reaper")[0]
+	reaper.pressed.emit()
+	await frames(2)
+	check(GameSettings.loadout["melee"] == "giant_scythe/scythe" and GameSettings.loadout["character"] == "soldier" and GameSettings.loadout["arena"] == "", "a mod loadout picks its own weapon by plain name and resets the rest")
+
+	menu.customize_button.button_pressed = true
+	await frames(2)
+	check(menu.arena_option.visible and menu.customize_button.text.begins_with("HIDE"), "Customize shows the separate pickers")
+	for i in menu.character_option.item_count:
+		if menu.character_option.get_item_metadata(i) == "colossus":
+			menu.character_option.select(i)
+			menu.character_option.item_selected.emit(i)
+	check(menu.cards.all(func(c): return not c.button_pressed), "mixing your own leaves no card highlighted")
+
+	# something missing: the card is simply not offered
+	ModRegistry.extra_dirs = []
+	ModRegistry.rescan()
+	menu._fill_all()
+	names = menu.cards.map(func(c): return str(c.loadout["name"]))
+	check("Reaper" not in names and "Classic" in names, "loadouts needing an uninstalled mod are hidden")
+	menu.queue_free()
+	await frames(2)
+
+	# the Mod Maker can make one from dropdowns
+	rm_rf(ProjectSettings.globalize_path(ModMaker.mod_dir("loadout_test")))
+	ModRegistry.rescan()
+	menu = (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(menu)
+	current_scene = menu
+	await frames(3)
+	var maker: ModMakerMenu = menu.mod_maker
+	menu.maker_button.pressed.emit()
+	await frames(2)
+	maker.mod_name_edit.text = "Loadout Test"
+	pick_kind(maker, "loadouts")
+	pick_template(maker, "Colossus in the Pit")
+	await frames(2)
+	check(maker.getters.has("pick/character") and maker.getters.has("pick/melee") and maker.getters.has("loadout/preview"), "the maker offers dropdowns for what to bundle")
+	maker.item_name_edit.text = "Big Day"
+	maker.setters["pick/character"].call("acrobat")
+	var saved := maker.save()
+	check(saved["ok"], "a loadout saves %s" % [saved["problems"]])
+	var made := ContentDefs.get_def("loadouts", "loadout_test/big_day")
+	check(not made.is_empty() and made["character"] == "acrobat" and made["arena"] == "pit", "and loads with its picks")
+	menu._fill_all()
+	check(menu.cards.any(func(c): return c.loadout["name"] == "Big Day"), "and appears as a card")
+	menu.queue_free()
+	await frames(2)
+	rm_rf(ProjectSettings.globalize_path(ModMaker.mod_dir("loadout_test")))
+	ModRegistry.rescan()
+	GameSettings.loadout = {}
